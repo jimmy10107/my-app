@@ -30,6 +30,6 @@
 1. `cd rinan/frontend && node --test tests/playAnalytics.test.js`；`npm ci && npm run build`（若本專案根目錄未有 lockfile 則使用既有 Vercel 安裝流程）。
 2. 無 ID、拒絕、未成年不勾選 Meta 時檢查 Network，不應載入相應 SDK。不同意不影響種植。
 3. Preview 使用測試 GA property / Meta Pixel；Google DebugView、Meta Test Events 對照事件。僅在測試環境執行真實種植測試，不污染正式花園紀錄。
-4. 測試網址含 LIFF credential、未知參數、/wall、/kiosk、/admin，均不得載入 SDK；切換到牆面後不應出現分析請求。
+4. 測試網址含 LIFF credential、未知參數、/wall、/kiosk、/admin，均不得載入 SDK；切換到牆面後不應出現分析請求；React Router pushState 路由亦會撤回分析授權並重載文件，確保 SDK 不留在投影或後台。
 5. 確認所有事件 payload 無 PII、重複 pageview、未同意前事件；驗收成功再 Production 部署。
 6. 未開放自動事件、未確認第三方設定與隱私政策、未通過真實網路測試前，不應啟用正式 ID。

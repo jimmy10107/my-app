@@ -46,3 +46,12 @@ test('Meta click ID is not sent to Google when Meta consent is denied',()=>{
   const m=mock('https://rinancommons.com/?fbclid=abc#/play');
   const a=createPlayAnalytics(m.w,m.d,{ga:'G-TEST123',meta:'123456789'});a.start({decided:true,ga:true,meta:false});assert.equal(m.scripts.length,0);
 });
+
+test('route observer handles pushState navigation and does not reload twice',()=>{
+  const m=mock(), a=createPlayAnalytics(m.w,m.d,{ga:'G-TEST123',meta:'123456789'});
+  a.start({decided:true,ga:true,meta:true});
+  let reloads=0;m.w.location.reload=()=>reloads++;
+  m.w.location.href='https://rinancommons.com/#/wall?plant=private-id';m.w.location.hash='#/wall?plant=private-id';
+  a.routeChanged();m.listeners.hashchange();assert.equal(reloads,1);
+  const n=m.w.dataLayer.length,p=m.w.fbq.queue.length;a.track('plant_success','rice');assert.equal(m.w.dataLayer.length,n);assert.equal(m.w.fbq.queue.length,p);
+});

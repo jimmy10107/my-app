@@ -55,7 +55,7 @@ export function createPlayAnalytics(w, d, config = analyticsConfig) {
   const ids = {ga: config.ga || '', meta: config.meta || ''};
   let consent = {decided:false, ga:false, meta:false};
   let gaLoaded = false, metaLoaded = false, gaView = false, metaView = false;
-  let readySent = false, routeListener = false;
+  let gaReadySent = false, metaReadySent = false, routeListener = false, reloading = false;
   const allowed = () => safePlayPage(w.location.href, d.referrer);
   function script(src) {
     const node = d.createElement('script');
@@ -75,7 +75,7 @@ export function createPlayAnalytics(w, d, config = analyticsConfig) {
     if (allowed()) return;
     disable();
     // SDKs must not survive into Wall, Kiosk or Admin, or a private planting link.
-    if ((gaLoaded || metaLoaded) && /^#\/(wall|kiosk|admin)(?:[/?]|$)/.test(w.location.hash)) w.location.reload();
+    if (!reloading && (gaLoaded || metaLoaded) && /^#\/(wall|kiosk|admin)(?:[/?]|$)/.test(w.location.hash)) { reloading = true; w.location.reload(); }
   }
   function start(next) {
     consent = {decided:next.decided === true, ga:next.ga === true, meta:next.meta === true};
@@ -134,14 +134,16 @@ export function createPlayAnalytics(w, d, config = analyticsConfig) {
   function track(name, plantType) {
     const page = allowed(), data = eventPayload(name, plantType);
     if (!page || !data || !consent.decided || name === 'play_view') return;
-    if (name === 'line_ready') {
-      if (readySent || !(gaLoaded && consent.ga && (!page.hasFbclid || consent.meta) || metaLoaded && consent.meta)) return;
-      readySent = true;
+    if (gaLoaded && consent.ga && (!page.hasFbclid || consent.meta) && (name !== 'line_ready' || !gaReadySent)) {
+      if (name === 'line_ready') gaReadySent = true;
+      w.gtag('event',name,{...data,send_to:ids.ga,page_location:page.page_location,page_referrer:page.page_referrer});
     }
-    if (gaLoaded && consent.ga && (!page.hasFbclid || consent.meta)) w.gtag('event',name,{...data,send_to:ids.ga,page_location:page.page_location,page_referrer:page.page_referrer});
-    if (metaLoaded && consent.meta) w.fbq('trackSingleCustom',ids.meta,GA_EVENTS[name],data);
+    if (metaLoaded && consent.meta && (name !== 'line_ready' || !metaReadySent)) {
+      if (name === 'line_ready') metaReadySent = true;
+      w.fbq('trackSingleCustom',ids.meta,GA_EVENTS[name],data);
+    }
   }
-  return { start, track, disable };
+  return { start, track, disable, routeChanged };
 }
 let instance;
 function current() {
@@ -150,3 +152,6 @@ function current() {
 }
 export function applyPlayConsent(consent) { try { current()?.start(consent); } catch { /* tracking never blocks planting */ } }
 export function trackPlay(name, plantType) { try { current()?.track(name, plantType); } catch { /* tracking never blocks planting */ } }
+
+// HashRouter pushState/replaceState may not emit hashchange. Observe React Router too.
+export function handleAnalyticsRouteChange() { try { instance?.routeChanged(); } catch {} }
