@@ -1,0 +1,10 @@
+.play-analytics {
+  width: 100%;
+  max-width: 360px;
+  align-self: center;
+  margin: 0.8rem auto 0;
+  font-size: 0.75rem;
+  line-height: 1.7;
+  color: #625b50;
+  text-align: center;
+}

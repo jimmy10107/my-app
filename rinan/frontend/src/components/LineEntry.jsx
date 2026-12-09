@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { JOIN_URL } from '../lib/joinUrl.js';
 
-export function LineEntry({ loading, error, onBrowserLogin }) {
+export function LineEntry({ loading, error, onBrowserLogin, onLineOpen, analyticsNotice }) {
   const [qr, setQr] = useState(null);
 
   useEffect(() => {
@@ -20,7 +20,7 @@ export function LineEntry({ loading, error, onBrowserLogin }) {
       <span className="line-entry__seed" aria-hidden="true">🌱</span>
       <h1>一起種下日南吧！</h1>
       <p className="line-entry__intro">用 LINE 開啟，找到你的命定植物，<br />留一句話，一起長成日南的花園。</p>
-      <a className="line-entry__open" href={JOIN_URL}>在 LINE 開始種植 <span aria-hidden="true">→</span></a>
+      <a className="line-entry__open" href={JOIN_URL} onClick={onLineOpen}>在 LINE 開始種植 <span aria-hidden="true">→</span></a>
       <p className="line-entry__note">第一次使用時，請依 LINE 提示完成授權。</p>
       {qr && <figure className="line-entry__qr">
         <img src={qr} alt="使用手機 LINE 掃描，開始種植" width="160" height="160" />
@@ -35,6 +35,7 @@ export function LineEntry({ loading, error, onBrowserLogin }) {
         <summary>沒有順利開啟 LINE？</summary>
         <p>請用 Safari 或 Chrome 開啟此頁，再點上方按鈕；也可選擇網頁版登入繼續。</p>
       </details>
+      {analyticsNotice}
     </main>
   );
 }
