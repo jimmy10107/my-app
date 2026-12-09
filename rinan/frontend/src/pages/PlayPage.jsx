@@ -4,7 +4,7 @@ import { api } from '../lib/api.js';
 import { PlantingForm } from '../components/PlantingForm.jsx';
 import { PlantedScreen } from '../components/PlantedScreen.jsx';
 import { LineEntry } from '../components/LineEntry.jsx';
-import { PlayAnalyticsConsent } from '../components/PlayAnalyticsConsent.jsx';
+import { PlayAnalyticsNotice } from '../components/PlayAnalyticsNotice.jsx';
 import { trackPlay } from '../lib/playAnalytics.js';
 
 export function PlayPage() {
@@ -77,7 +77,7 @@ export function PlayPage() {
     }
   }
 
-  const analyticsNotice = <PlayAnalyticsConsent ready={ready} connecting={connecting} />;
+  const analyticsNotice = <PlayAnalyticsNotice ready={ready} connecting={connecting} />;
   if (!ready) {
     return <LineEntry loading={connecting} error={connectionError} onBrowserLogin={handleBrowserLogin} onLineOpen={() => trackPlay('line_login_click')} analyticsNotice={analyticsNotice} />;
   }

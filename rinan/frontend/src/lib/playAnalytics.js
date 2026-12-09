@@ -12,7 +12,6 @@ const GA_EVENTS = Object.freeze({
 });
 const campaignKeys = new Set(['utm_source','utm_medium','utm_campaign','utm_content','utm_term','utm_id']);
 const campaignValue = /^[a-zA-Z0-9_-]{1,80}$/;
-const STORAGE = 'rinan-play-analytics-v1';
 const env = import.meta.env ?? {};
 export const analyticsConfig = Object.freeze({
   ga: /^G-[A-Z0-9]{4,20}$/.test(env.VITE_GA4_MEASUREMENT_ID ?? '') ? env.VITE_GA4_MEASUREMENT_ID : '',
@@ -45,15 +44,13 @@ export function eventPayload(name, plantType) {
   if (!Object.hasOwn(GA_EVENTS, name)) return null;
   return { surface: 'grounded_play', ...(plantIds.has(plantType) ? { plant_type: plantType } : {}) };
 }
-export function readConsent(storage) {
-  try {
-    const saved = JSON.parse(storage?.getItem(STORAGE) ?? 'null');
-    return { decided: saved?.decided === true, ga: saved?.ga === true, meta: saved?.meta === true };
-  } catch { return { decided:false, ga:false, meta:false }; }
+// Honor browser-level privacy signals without presenting a choice or popup.
+export function privacySignal(w) {
+  const n = w.navigator ?? {};
+  return n.globalPrivacyControl === true || ['1','yes'].includes(n.doNotTrack) || w.doNotTrack === '1';
 }
 export function createPlayAnalytics(w, d, config = analyticsConfig) {
   const ids = {ga: config.ga || '', meta: config.meta || ''};
-  let consent = {decided:false, ga:false, meta:false};
   let gaLoaded = false, metaLoaded = false, gaView = false, metaView = false;
   let gaReadySent = false, metaReadySent = false, routeListener = false, reloading = false;
   const allowed = () => safePlayPage(w.location.href, d.referrer);
@@ -75,23 +72,21 @@ export function createPlayAnalytics(w, d, config = analyticsConfig) {
     if (allowed()) return;
     disable();
     // SDKs must not survive into Wall, Kiosk or Admin, or a private planting link.
-    if (!reloading && (gaLoaded || metaLoaded) && /^#\/(wall|kiosk|admin)(?:[/?]|$)/.test(w.location.hash)) { reloading = true; w.location.reload(); }
+    if (!reloading && (gaLoaded || metaLoaded)) { reloading = true; w.location.reload(); }
   }
-  function start(next) {
-    consent = {decided:next.decided === true, ga:next.ga === true, meta:next.meta === true};
-    try { w.sessionStorage.setItem(STORAGE, JSON.stringify(consent)); } catch {}
+  function start() {
     const page = allowed();
-    if (!page || !consent.decided) { disable(); return; }
+    if (!page || privacySignal(w) || !(ids.ga || ids.meta)) { disable(); return; }
     if (!routeListener) { w.addEventListener('hashchange', routeChanged); routeListener = true; }
-    // When only GA consent is given, do not expose Meta click IDs to Google.
-    const gaAllowed = ids.ga && consent.ga && (!page.hasFbclid || consent.meta);
+    // Avoid exposing Meta click IDs to Google when Meta is not configured.
+    const gaAllowed = ids.ga && (!page.hasFbclid || ids.meta);
     if (gaAllowed) {
       if (!gaLoaded && !w.gtag) {
         w.dataLayer = w.dataLayer || [];
         w.gtag = function(){ w.dataLayer.push(arguments); };
-        w.gtag('consent','default',{analytics_storage:'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});
+        // Site-level analytics configuration; do not represent this as a visitor consent action.
+        w.gtag('consent','default',{analytics_storage:'granted',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});
         w['ga-disable-' + ids.ga] = false;
-        w.gtag('consent','update',{analytics_storage:'granted',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});
         w.gtag('js', new Date());
         w.gtag('config',ids.ga,{send_page_view:false,allow_google_signals:false,allow_ad_personalization_signals:false,page_location:page.page_location,page_referrer:page.page_referrer});
         gaLoaded = true;
@@ -110,19 +105,17 @@ export function createPlayAnalytics(w, d, config = analyticsConfig) {
       w['ga-disable-' + ids.ga] = true;
       w.gtag('consent','update',{analytics_storage:'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});
     }
-    if (ids.meta && consent.meta) {
+    if (ids.meta) {
       if (!metaLoaded && !w.fbq) {
         const fbq = function(){ fbq.callMethod ? fbq.callMethod.apply(fbq, arguments) : fbq.queue.push(arguments); };
         fbq.push = fbq; fbq.loaded = true; fbq.version = '2.0'; fbq.queue = [];
         w.fbq = fbq; w._fbq = fbq;
-        fbq('consent','grant');
         fbq('set','autoConfig',false,ids.meta);
         fbq('init',ids.meta);
         metaLoaded = true;
         script('https://connect.facebook.net/en_US/fbevents.js');
       }
       if (metaLoaded) {
-        w.fbq('consent','grant');
         if (!metaView) {
           metaView = true;
           w.fbq('trackSingle',ids.meta,'PageView');
@@ -133,12 +126,12 @@ export function createPlayAnalytics(w, d, config = analyticsConfig) {
   }
   function track(name, plantType) {
     const page = allowed(), data = eventPayload(name, plantType);
-    if (!page || !data || !consent.decided || name === 'play_view') return;
-    if (gaLoaded && consent.ga && (!page.hasFbclid || consent.meta) && (name !== 'line_ready' || !gaReadySent)) {
+    if (!page || !data || privacySignal(w) || name === 'play_view') return;
+    if (gaLoaded && (!page.hasFbclid || ids.meta) && (name !== 'line_ready' || !gaReadySent)) {
       if (name === 'line_ready') gaReadySent = true;
       w.gtag('event',name,{...data,send_to:ids.ga,page_location:page.page_location,page_referrer:page.page_referrer});
     }
-    if (metaLoaded && consent.meta && (name !== 'line_ready' || !metaReadySent)) {
+    if (metaLoaded && (name !== 'line_ready' || !metaReadySent)) {
       if (name === 'line_ready') metaReadySent = true;
       w.fbq('trackSingleCustom',ids.meta,GA_EVENTS[name],data);
     }
@@ -150,7 +143,7 @@ function current() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return null;
   return instance ??= createPlayAnalytics(window, document);
 }
-export function applyPlayConsent(consent) { try { current()?.start(consent); } catch { /* tracking never blocks planting */ } }
+export function startPlayAnalytics() { try { current()?.start(); } catch { /* tracking never blocks planting */ } }
 export function trackPlay(name, plantType) { try { current()?.track(name, plantType); } catch { /* tracking never blocks planting */ } }
 
 // HashRouter pushState/replaceState may not emit hashchange. Observe React Router too.
