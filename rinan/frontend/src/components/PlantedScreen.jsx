@@ -11,7 +11,7 @@ const SPROUT_STAGES = 3; // 幼苗 → 生長 → 盛開，不放凋萎（剛種
 
 // 種下之後的畫面（Play 與 Kiosk 共用）：用預先渲染的生長靜態圖播一段發芽，
 // 提醒抬頭看投影牆——同一時間，牆上的種子正從 QR 卡片飛進花園。
-export function PlantedScreen({ plantType, plantingId, nickname, message, notice, onAgain, autoReturnSeconds }) {
+export function PlantedScreen({ plantType, plantingId, nickname, message, notice, onAgain, autoReturnSeconds, onAnalytics, analyticsNotice }) {
   const plant = plantById(plantType);
   const stages = (closeupStagesFor(plantType) ?? []).slice(0, SPROUT_STAGES);
   const stills = stages.map((stage) => stage.still);
@@ -68,16 +68,16 @@ export function PlantedScreen({ plantType, plantingId, nickname, message, notice
         </figcaption>
       </figure>
 
-      <Link className="planted__wall-link" to={wallPathForPlanting(plantingId)}>
+      <Link className="planted__wall-link" to={wallPathForPlanting(plantingId)} onClick={() => onAnalytics?.('wall_open', plantType)}>
         {plantingId ? '在牆上定位我的植物 →' : '看整座花園 →'}
       </Link>
-      <PlantShareButton plant={plant} displayName={nickname} onSharingChange={setSharingPhoto}
+      <PlantShareButton plant={plant} displayName={nickname} onSharingChange={setSharingPhoto} onAnalytics={onAnalytics}
         capturePlant={() => {
           const image = stillsRef.current[frame];
           return image?.complete && image.naturalWidth ? { image, stageLabel: stages[frame].stageLabel } : null;
         }} />
       <div className="planted__actions">
-        <button type="button" className="planted__secondary" onClick={() => setStoryOpen(true)}>
+        <button type="button" className="planted__secondary" onClick={() => { setStoryOpen(true); onAnalytics?.('plant_story_view', plantType); }}>
           讀{plant?.name}的故事
         </button>
         <button type="button" onClick={onAgain}>
@@ -86,7 +86,8 @@ export function PlantedScreen({ plantType, plantingId, nickname, message, notice
       </div>
       {secondsLeft !== null && !storyOpen && !sharingPhoto && <p className="planted__countdown">{secondsLeft} 秒後回到首頁</p>}
 
-      <StoryModal plant={storyOpen ? plant : null} displayName={nickname} onClose={() => setStoryOpen(false)} />
+      {analyticsNotice}
+      <StoryModal plant={storyOpen ? plant : null} displayName={nickname} onAnalytics={onAnalytics} onClose={() => setStoryOpen(false)} />
     </div>
   );
 }

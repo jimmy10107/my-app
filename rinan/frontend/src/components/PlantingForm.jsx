@@ -7,7 +7,7 @@ const NICKNAME_LIMIT = 16;
 
 // Play（有 LINE 暱稱可選）與 Kiosk（只能自己打暱稱）共用同一份表單，
 // 差別只在有沒有傳入 lineDisplayName。
-export function PlantingForm({ lineDisplayName, onSubmit, submitting, error }) {
+export function PlantingForm({ lineDisplayName, onSubmit, submitting, error, onAnalytics, analyticsNotice }) {
   const [plantType, setPlantType] = useState(null);
   const [message, setMessage] = useState('');
   const [useLineName, setUseLineName] = useState(Boolean(lineDisplayName));
@@ -64,7 +64,7 @@ export function PlantingForm({ lineDisplayName, onSubmit, submitting, error }) {
 
       <p className="play-page__hint">選一株植物，留下一句話，讓它出現在投影牆上。</p>
 
-      <PlantPicker value={plantType} onChange={setPlantType} onReadStory={setStoryPlant} />
+      <PlantPicker value={plantType} onChange={(id) => { setPlantType(id); if (id !== plantType) onAnalytics?.('plant_select', id); }} onReadStory={(plant) => { setStoryPlant(plant); onAnalytics?.('plant_story_view', plant.id); }} />
 
       <label className="play-page__message-label">
         留一句話（{message.length}/{MESSAGE_LIMIT}）
@@ -82,6 +82,7 @@ export function PlantingForm({ lineDisplayName, onSubmit, submitting, error }) {
         {submitting ? '送出中…' : '種下'}
       </button>
 
+      {analyticsNotice}
       <StoryModal plant={storyPlant} onClose={() => setStoryPlant(null)} />
     </form>
   );

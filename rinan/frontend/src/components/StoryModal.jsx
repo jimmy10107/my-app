@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { PlantCloseupViewer } from './PlantCloseupViewer.jsx';
 import { PlantShareButton } from './PlantShareButton.jsx';
 
-export function StoryModal({ plant, displayName, onClose }) {
+export function StoryModal({ plant, displayName, onClose, onAnalytics }) {
   const viewerRef = useRef(null);
   if (!plant) return null;
   const planterName = displayName?.trim();
@@ -20,7 +20,7 @@ export function StoryModal({ plant, displayName, onClose }) {
             <div className="story-meaning">象徵｜{plant.meaning}</div>
           </div>
         </div>
-        {planterName && <PlantShareButton key={`${plant.id}:${planterName}`} plant={plant} displayName={planterName}
+        {planterName && <PlantShareButton key={`${plant.id}:${planterName}`} plant={plant} displayName={planterName} onAnalytics={onAnalytics}
           capturePlant={() => viewerRef.current?.captureFrame()} />}
         <div className="story-body">{plant.desc}</div>
       </div>

@@ -4,7 +4,7 @@ import { JOIN_URL } from '../lib/joinUrl.js';
 import { closeupStagesFor } from '../lib/closeupModels.js';
 import { canSharePlantPhoto, createPlantShareCanvas, loadShareImage, plantShareDetails, pngDataUrlToFile } from '../lib/plantShare.js';
 
-export function PlantShareButton({ plant, displayName, capturePlant, onSharingChange }) {
+export function PlantShareButton({ plant, displayName, capturePlant, onSharingChange, onAnalytics }) {
   const [assets, setAssets] = useState(null);
   const [preparingError, setPreparingError] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -39,6 +39,7 @@ export function PlantShareButton({ plant, displayName, capturePlant, onSharingCh
   async function share() {
     if (!assets || sharing) return;
     setSharing(true); setStatus('');
+    onAnalytics?.('share_intent', plant.id);
     try {
       const snapshot = capturePlant?.();
       const compose = (photo, stageLabel) => createPlantShareCanvas({ plant, name: details.name,
@@ -54,6 +55,7 @@ export function PlantShareButton({ plant, displayName, capturePlant, onSharingCh
       if (canSharePlantPhoto(file)) {
         // 在第一次 await 前開啟分享選單，避免手機遺失本次按鈕點擊的授權。
         await navigator.share({ files: [file], title: details.title, text: details.text });
+        onAnalytics?.('share_sheet_complete', plant.id);
         setStatus('已開啟分享照片；也可以儲存圖片或複製下方邀請文字。');
       } else {
         setStatus('照片已準備好，儲存後就能傳給朋友；也可以複製下方邀請文字。');
