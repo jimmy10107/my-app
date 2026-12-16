@@ -90,6 +90,7 @@ async function init(){
  for(let p of ps)slots.push([id,...p])
  }
 
+ const breeze={value:0},force={value:0}
  const layers=[],farParts=[],nearbyParts=[],leafMaterials=[],fineParts=[]
  const trees=[2,3,5],tops=[],bark=[],heightOf=[1.16,1.32,7,6,2.85,9]
  const barkMat=new T.MeshStandardMaterial({color:0x826147,roughness:.93})
@@ -150,7 +151,7 @@ async function init(){
  cam.updateMatrixWorld()
  frustum.setFromProjectionMatrix(viewMatrix.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
 
- const budgets=[16,15,7,7,9,8]
+ const budgets=lightAerial?[10,10,5,5,6,6]:[16,15,7,7,9,8]
  // Reserve the highest-detail instances for the closest stems, irrespective of planting date.
  const nearLimit=[3.5,3.6,7.5,7.5,4.6,8]
  const ranges=types.map(()=>[])
@@ -360,6 +361,38 @@ async function init(){
  nearbyParts[k]=[part(trunk,barkMat),part(foliage,leaves)]
  fineParts.push(part(twigs,living))
  })
+ // Bend from the anchored base in world space. All pieces of a plant share phase.
+ const speciesWind=[.052,.021,.012,.014,.068,.018]
+ const dynamicMaterials=new Map()
+ for(let k=0;k<6;k++){
+  const meshes=[...nearbyParts[k],...farParts[k]]
+  if(trees.includes(k))meshes.push(fineParts[trees.indexOf(k)])
+  for(const mesh of meshes){
+   const mat=mesh.material
+   const windAttr=new Float32Array(mesh.geometry.attributes.position.count)
+   const height=heightOf[k]
+   for(let i=0;i<windAttr.length;i++){
+    const h=Math.max(0,mesh.geometry.attributes.position.getY(i))
+    windAttr[i]=speciesWind[k]*h*Math.min(1.1,h/height)
+   }
+   mesh.geometry.setAttribute('flex',new T.BufferAttribute(windAttr,1))
+   if(dynamicMaterials.has(mat))continue
+   dynamicMaterials.set(mat,true)
+   mat.customProgramCacheKey=()=> 'rinan-breeze-v1'
+   mat.onBeforeCompile=shader=>{
+    shader.uniforms.windTime=breeze
+    shader.uniforms.windPower=force
+    shader.vertexShader='uniform float windTime; uniform float windPower; attribute float flex;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      vec2 baseXZ=instanceMatrix[3].xz;
+      float phase=dot(baseXZ,vec2(.78,.43))-windTime*1.38;
+      float sway=sin(phase)*.67+.26*sin(phase*1.86+.63*windTime)+.12*sin(windTime*3.8+dot(baseXZ,vec2(2.3,1.9)));
+      vec3 gust=vec3(sway,0.,.25*cos(phase*.84)+.25*sway);
+      transformed+=vec3(dot(instanceMatrix[0].xyz,gust),0.,dot(instanceMatrix[2].xyz,gust))*flex*windPower;
+    `)
+   }
+  }
+ }
  scene.remove(beetle)
  beetle=new T.Group();scene.add(beetle)
  const spots=document.createElement('canvas');spots.width=512;spots.height=1024
@@ -522,6 +555,7 @@ async function init(){
  }
  })
  }
+ let lastBreeze=0
  let slowFrames=0,lightAerial=false,last=performance.now(),shadowX=999,shadowZ=999
  function draw(t){
  // Only count continuously rendered frames, not a tab waking from sleep.
@@ -561,9 +595,17 @@ async function init(){
  eye.addScaledVector(forward,a*dt*vel).addScaledVector(right,b*dt*vel);eye.y+=up*vel*dt
  eye.clamp(new T.Vector3(-23,.012,-34),new T.Vector3(23,12,15));dirty=true
  }else travel=0
+ const animateWind=gl.isWebGLRenderer&&!document.hidden&&!reduced.matches&&guests?.length&&(!overview||!paused)
+ const windFrame=animateWind&&t-lastBreeze>=(lightAerial?100:40)
+ if(animateWind&&(windFrame||dirty)){
+  breeze.value=t*.001
+  force.value=1
+  lastBreeze=t
+ }else if(reduced.matches&&force.value){force.value=0;dirty=true}
+ if(windFrame&&!dirty)gl.render(scene,cam)
  if(dirty){
  const altitude=T.MathUtils.clamp((eye.y-3)/21,0,1)
- scene.fog.density=.039-.029*altitude
+ scene.fog.density=.034-.024*altitude
  cam.rotation.set(pitch,yaw,0,'YXZ');cam.position.copy(eye)
  if(fly)beetle.visible=!first&&!motion
  if(fly&&!first&&!motion){beetle.position.copy(eye);beetle.rotation.set(.25,yaw,0,"YXZ");cam.translateZ(cam.aspect<.8?.025:.017);cam.translateY(cam.aspect<.8?.0036:.0024)}

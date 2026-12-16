@@ -63,6 +63,12 @@ export function specimens(T,far=false){
     for(let j=0;j<100;j++){
      const t=rnd(),p=plume(t),dir=axis(2.4*j),len=(.04+.068*rnd())*(1-.54*t)
      if(far&&j%4)continue
+     if(!far&&j%2===0){
+      for(let n=0;n<3;n++){
+       const tuft=axis(j*2.4+n*.28)
+       m.grid(1,2,(u,v)=>[p.clone().addScaledVector(tuft,len*(.65*v+.2*sin(PI*v))).addScaledVector(up,1.3*len*v).addScaledVector(side,(u-.5)*.003*(1-.94*v)),C(0xfff4cf).multiplyScalar(1.25)])
+      }
+     }
      m.grid(1,3,(u,v)=>[p.clone().addScaledVector(dir,len*(.56*v+.16*sin(PI*v))).addScaledVector(up,len*v).addScaledVector(side,(u-.5)* (far?.046:.021)*(1-v*v)),C(0xe4d4bb).lerp(C(0xfffae3),.45+.55*v).multiplyScalar(1.36)])
     }
    }else{
@@ -70,11 +76,11 @@ export function specimens(T,far=false){
     m.pipe(Array.from({length:8},(_,j)=>pan(j/7)),Array(8).fill(.0019),0xc9a04a,4)
     for(let j=0;j<10;j++){
      const t=(j+1)/11,p=pan(t),end=pan(t+.08).addScaledVector(side,(j%2?1:-1)*(.012+.022*rnd())).addScaledVector(up,-.048)
-     if(far){m.oval(p.clone().lerp(end,.6),.010,.029,.009,0xffcf69,8,5);continue}
+     if(far){m.oval(p.clone().lerp(end,.6),.010,.026,.009,0xffd578,8,5);continue}
      m.pipe([p,end],[.001,.0006],0xd1ae52,3)
      for(let b=0;b<5;b++){
       const q=p.clone().lerp(end,.3+.19*b).addScaledVector(side,b%2?.004:-.004)
-      m.oval(q,.0037,.008,.0035,[0xe9b445,0xf5d883,0xd99f36][(j+b)%3],5,3)
+      m.oval(q,.0043,.009,.0042,[0xe9b445,0xf5d883,0xd99f36][(j+b)%3],5,3)
      }
     }
    }
@@ -90,7 +96,7 @@ export function specimens(T,far=false){
    function leaf(t,q){
     const w=.39*L*pow(Math.max(0,sin(PI*pow(t,.77))),.68),u=Math.abs(q)
     const pt=p.clone().addScaledVector(d,(t-.24)*L-u*w*.97*(1-t)).addScaledVector(s,w*q)
-    pt.y+=L*(.18*sin(PI*t)-(.17+.034*(i%4))*t-.079+.084*u*u+.012*u*sin(23*t+i))
+    pt.y+=L*(.18*sin(PI*t)-(.17+.034*(i%4))*t-.079+.084*u*u+.013*u*sin(23*t+i)+.07*q*sin(i*2.3+t*2.1))
     return pt
    }
    leaves.grid(14,24,(u,t)=>[leaf(t,u*2-1),new T.Color(.46,.71,.56).multiplyScalar(.82+.14*sin(i)+.17*t),u,1-t])
@@ -120,13 +126,26 @@ export function specimens(T,far=false){
     const tip=end.clone().addScaledVector(s,q*.46).addScaledVector(up,rnd()*.62).addScaledVector(d,.12+rnd()*.37)
     wood.pipe([mid.clone().lerp(end,.67),tip],[.021,.005],0xbba889,5)
     const radius=(pine?.63:.88)*(.83+.45*rnd())
-    const shade=.77+.32*rnd()
+    const shade=.74+.39*rnd()
+    // Vary the silhouette and incline outer branches independently of the trunk.
+    const lean=.36*sin(i*4.7+q*1.41),sag=pine?1.26:.62
     clusters.grid(far?3:5,far?3:5,(u,v)=>{
      const x=u*2-1,z=v*2-1
      const p=tip.clone().addScaledVector(d,x*radius).addScaledVector(s,z*radius)
-     p.y+=radius*(.48-.47*(x*x+z*z)+.09*sin(x*4.1+q*1.8)*sin(6*z+i))*(pine?1.7:1)
-     return [p,new T.Color(shade,shade,shade)]
+     p.y+=radius*(.54-.48*(x*x+z*z)+lean*z-.19*x+.125*sin(x*4.1+q*1.8)*sin(6*z+i))*(pine?1.68:1)
+     return [p,new T.Color(shade*(k===2?1.16:.95),shade,shade*(pine?1.08:.88)).multiplyScalar(.95+.14*z+.06*x)]
     })
+    // Secondary pendulous sprays are attached to the boughs. UVs follow their curve.
+    if(q!==0||pine){
+     clusters.grid(far?3:6,far?3:6,(u,v)=>{
+      const x=u*2-1,t=1-v,flank=q||1
+      const p=tip.clone().addScaledVector(s,x*radius*.78)
+       .addScaledVector(d,radius*(.18+.58*sin(t*2.3)-.39*x*x+.21*flank*x))
+      p.y+=radius*(.29-sag*t-.34*x*x+lean*x+.07*sin(8*x+i))
+      const tone=shade*(.55+.41*v)
+      return [p,new T.Color(tone*(k===2?1.18:.91),tone,tone*(pine?1.05:.82))]
+     })
+    }
     for(let j=0;j<(pine?22:13);j++){
      const ang=2.4*j,dir=axis(ang),cross=axis(ang+PI/2),L=(pine?1.55:.59)*(.56+rnd()*.5)
      const base=tip.clone().addScaledVector(dir,rnd()*.42)
@@ -140,7 +159,16 @@ export function specimens(T,far=false){
        const start=sprig(.3+b*.21),side=b%2?1:-1
        tips.grid(2,2,(u,t)=>[start.clone().addScaledVector(dir,.12*t).addScaledVector(cross,side*.14*t+(u-.5)*.125*sin(t*PI)).addScaledVector(up,.036*sin(PI*t)-.074*t+.017*Math.abs(u-.5)),C(k===2?0x608929:0x36682a).lerp(C(0x98b549),.24*t+.24*u)])
       }
-      if(k===2&&j===0)for(let b=0;b<7;b++)tips.oval(sprig(.4+.08*b).addScaledVector(up,b*.021),.046,.049,.04,b%3?0xf6a235:0xda6442,5,3)
+      if(k===2&&j===0){
+       const base=sprig(.65),head=base.clone().addScaledVector(up,.36)
+       tips.pipe([base,head],[.006,.001],0xad6637,4)
+       for(let b=0;b<13;b++){
+        const t=b/13,at=base.clone().lerp(head,t),off=axis(2.4*b)
+        const pod=at.clone().addScaledVector(off,.12*(1-t)+.013).addScaledVector(up,.035)
+        tips.pipe([at,pod],[.002,.001],0xbd7042,3)
+        tips.oval(pod,.022,.034,.025,b%3?0xf6ac36:0xd95b41,5,3)
+       }
+      }
      }
     }
    }
