@@ -52,16 +52,15 @@ export function PlantSearch({ view, onView, rows, selectedEntry, locating, locat
     <section className="plant-search" aria-label="尋找種下的植物" onKeyDown={(event) => {
       if (event.key === 'Escape') { event.stopPropagation(); close(); }
     }}>
-      <div style={{display:'flex',gap:5,flexWrap:'wrap',justifyContent:'flex-end',maxWidth:view==='wall'?'124px':'100%'}}>
-      {view !== 'wall' && <button type="button" className="plant-search__toggle" onClick={() => onView(null)}>原植生牆</button>}
-      {view !== 'forest' && <button type="button" className="plant-search__toggle" onClick={() => onView('forest')}>森林漫遊</button>}
-      {view !== 'projection' && <button type="button" className="plant-search__toggle" onClick={() => onView('projection')}>森林投影</button>}
+      <nav className="views" aria-label="植生牆視角">
+        {Object.entries({wall:'全景',forest:'步行',bug:'瓢蟲',projection:'投影'}).map(([mode,title]) =>
+          <button key={mode} type="button" aria-pressed={mode===view} onClick={() => {setOpen(false);onView(mode==='wall'?null:mode)}}>{title}</button>)}
+      </nav>
       <button type="button" className="plant-search__toggle" ref={toggleRef}
         aria-expanded={open} aria-controls="plant-search-panel" onClick={() => open ? close() : setOpen(true)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6" /><path d="m15 15 6 6" /></svg>
         找我的植物
       </button>
-      </div>
       {open && (
         <div className="plant-search__panel" id="plant-search-panel">
           <div className="plant-search__heading"><strong>找回你種下的那一株</strong>
@@ -92,17 +91,17 @@ export function PlantSearch({ view, onView, rows, selectedEntry, locating, locat
       )}
       {locating && <p className="plant-search__feedback" role="status">正在定位植物…</p>}
       {locationError && <p className="plant-search__feedback" role="alert">{locationError}</p>}
-      {!open && selectedEntry && <div className="plant-search__selection" style={view!=="wall"?{position:"relative",bottom:"auto",left:"auto",width:"100%"}:undefined}>
-        <span className="plant-search__selected-name" role="status"
+      {!open && selectedEntry && <div className="plant-search__selection">
+        {view === 'wall' && <span className="plant-search__selected-name" role="status"
           title={`${selectedEntry.display_name || '日南的一位朋友'}的${plantById(selectedEntry.plant_type)?.name}`}>
           已定位 · {selectedEntry.display_name || '日南的一位朋友'}的{plantById(selectedEntry.plant_type)?.name}
-        </span>
-        <div><button type="button" onClick={() => onReadStory(selectedEntry)}>看植物簡介</button>
+        </span>}
+        <div><button type="button" onClick={() => onReadStory(selectedEntry)}>植物故事</button>
           <button type="button" onClick={async () => {
             try { await navigator.clipboard.writeText(window.location.href);setCopied(true); }
             catch { window.prompt('複製這株植物的定位連結',window.location.href); }
-          }}>{copied ? '已複製' : '複製定位連結'}</button>
-          <button type="button" onClick={onClear}>{view==='projection'?'繼續輪播':'回到整座花園'}</button></div>
+          }}>{copied ? '已複製' : '複製連結'}</button>
+          <button type="button" onClick={onClear}>{view==='projection'?'繼續輪播':'解除定位'}</button></div>
       </div>}
     </section>
   );

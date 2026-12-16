@@ -59,7 +59,7 @@ export function PlantedScreen({ plantType, plantingId, nickname, message, notice
       <h1 className="planted__title">
         你的<span style={{ color: plant?.color }}>{plant?.name}</span>正在發芽
       </h1>
-      <p className="planted__notice">{notice || '抬頭看看投影牆：種子正從 QR 卡片飛進花園，落地就會發芽。'}</p>
+      <p className="planted__notice">{notice || '抬頭看看投影牆，或點下方連結走到你的植物旁。'}</p>
 
       <figure className="planted__card">
         {message ? <blockquote>「{message}」</blockquote> : <blockquote className="is-empty">（沒有留言）</blockquote>}
@@ -68,11 +68,8 @@ export function PlantedScreen({ plantType, plantingId, nickname, message, notice
         </figcaption>
       </figure>
 
-      <Link className="planted__wall-link" to={wallPathForPlanting(plantingId)} onClick={() => onAnalytics?.('wall_open', plantType)}>
-        {plantingId ? '在牆上定位我的植物 →' : '看整座花園 →'}
-      </Link>
-      <Link className="planted__wall-link" to={wallPathForPlanting(plantingId) + (wallPathForPlanting(plantingId).includes('?') ? '&' : '?') + 'view=forest'} onClick={() => onAnalytics?.('wall_open', plantType)}>
-        {plantingId ? '在森林找我的植物' : '進入森林漫遊'}
+      <Link className="planted__wall-link" to={wallPathForPlanting(plantingId) + (wallPathForPlanting(plantingId).includes("?") ? "&view=forest" : "")} onClick={() => onAnalytics?.('wall_open', plantType)}>
+        {plantingId ? '走進植生牆，找我的植物 →' : '走進日南生根 →'}
       </Link>
       <PlantShareButton plant={plant} displayName={nickname} onSharingChange={setSharingPhoto} onAnalytics={onAnalytics}
         capturePlant={() => {

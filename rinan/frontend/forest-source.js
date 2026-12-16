@@ -112,7 +112,7 @@ async function init(){
  }
  }
  }
- const snapshot=[62,35,51,35,17,25]
+
  let lastCounts=''
  function apply(nums,status){
  let total=nums.reduce((a,b)=>a+b,0)
@@ -164,27 +164,87 @@ async function init(){
  filter=0;$('filter').textContent='全部植栽';shadowX=999;dirty=true
  $('place').textContent=labels[g.k]+' · 遊客植栽'
  }
+ let view='',overview=false,motion=null,release=false
+ const dots=$('points')
+ function releaseFocus(){
+   selected=null;motion=null
+   if(lastFocus&&!release){release=true;parent.postMessage({type:'forest-release',id:lastFocus},location.origin)}
+ }
+ function overviewPose(g){
+   mode(false)
+   const spot=g&&visitors.filter(v=>Math.floor(v[0]/3)===g.k)[g.index]
+   eye.set(spot?spot[1]:0,9,spot?11-spot[2]:12)
+   yaw=0;pitch=spot?-.53:-.38;selected=g?.id||null
+ }
  function receive(event){
  if(event.source!==parent||event.origin!==location.origin||event.data?.type!=='rinan-wall')return
  const {rows,focus,offline}=event.data
  const records=[],nums=types.map(()=>0),seen=new Set()
-  for(let row of rows){let k=types.indexOf(row.plant_type);if(k<0||seen.has(row.id))continue;seen.add(row.id);records.push({id:row.id,k,index:nums[k]++,name:row.display_name||"日南的一位朋友",note:row.message||""})}
+ for(let row of rows){let k=types.indexOf(row.plant_type);if(k<0||seen.has(row.id))continue;seen.add(row.id);records.push({id:row.id,k,index:nums[k]++,name:row.display_name||"日南的一位朋友",note:row.message||""})}
+ const prev=view,changed=prev!==event.data.view
+ view=event.data.view;projection=view==='projection';overview=view==='wall'
+ document.body.classList.toggle('showcase',projection)
+ document.body.classList.toggle('overview',overview)
+ document.body.classList.toggle('locked',!!focus)
  const newest=records.at(-1)
- if(event.data.projection&&!focus&&newest&&newest.id!==guests?.at(-1)?.id){slide=0;nextSlide=0}
- const changed=projection!==event.data.projection
- projection=event.data.projection;document.body.classList.toggle('showcase',projection)
+ const fresh=guests&&newest&&newest.id!==guests.at(-1)?.id&&!guests.some(g=>g.id===newest.id)
+ if(fresh){slide=0;nextSlide=0}
+ const old=guests?.find(r=>r.id===focus),g=records.find(r=>r.id===focus)
  guests=records;byType=types.map((t,k)=>records.filter(r=>r.k===k))
  apply(nums,offline?'連線不穩，保留上次同步':'已同步 · 靠近看種植者')
- if(changed||lastFocus!==focus||revision!==event.data.revision||(focus&&selected&&selected!==focus)){
- const g=records.find(r=>r.id===focus)
- if(g)focusRecord(g)
- else if(lastFocus||changed){home(false);filter=0;$('filter').textContent='全部植栽'}
- lastFocus=focus;revision=event.data.revision;nextSlide=0
+ if(changed||lastFocus!==focus||revision!==event.data.revision||old?.index!==g?.index||old?.k!==g?.k){
+ const start=eye.clone(),angle=yaw,tilt=pitch
+ motion=null;keys={};dxJoy=dyJoy=0
+ if(changed){filter=0;$('filter').textContent='全部植栽';shadowX=999}
+ if(overview){if(changed||g)overviewPose(g);else selected=null}
+ else if(g){
+ focusRecord(g)
+ if(view==='bug'){
+ const target=visitors.filter(v=>Math.floor(v[0]/3)===g.k)[g.index]
+ const h=[1.2,1.28,1.65,1.63,2.45,1.6][g.k]*target[5]
+ mode(true);eye.set(target[1]+Math.sin(yaw)*.37,h+.09,-target[2]+Math.cos(yaw)*.37);pitch=-.24
+ }
+ }else if(changed){
+ if(['bug','forest'].includes(prev)&&!projection){mode(view==='bug');eye.y=fly?.86:1.56;pitch=fly?-.32:-.09}
+ else home(view==='bug')
+ }else selected=null
+ if(prev&&changed&&(prev==='wall'||overview)&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+ motion={start,angle,tilt,end:eye.clone(),yaw,pitch,t:performance.now()}
+ }
+ release=false;lastFocus=focus;revision=event.data.revision;nextSlide=0
+ }
+ if(fresh&&overview&&!focus){
+ motion=null;
+ const spot=visitors.filter(v=>Math.floor(v[0]/3)===newest.k)[newest.index]
+ if(spot){overviewPose(newest);arrival={id:newest.id,t:performance.now()}}
  }
  dirty=true
  }
+ let arrival=null
+ function drawDots(){
+ const placed=[],nodes=[]
+ const ordered=guests.slice().reverse().sort((a,b)=>Number(b.id===selected)-Number(a.id===selected))
+ const grouped=types.map((_,k)=>visitors.filter(v=>Math.floor(v[0]/3)===k))
+ for(const g of ordered){
+ const [,x,y,,,s]=grouped[g.k][g.index]
+ point.set(x,[1.2,1.28,1.65,1.63,2.45,1.6][g.k]*s,-y).project(cam)
+ const u=(1+point.x)*innerWidth/2,v=(1-point.y)*innerHeight/2
+ if(point.z>1||point.z< -1||u<25||u>innerWidth-25||v<Math.max(130,innerHeight*.36)||v>innerHeight-(innerWidth<941?194:160))continue
+ if(placed.some(([a,b])=>Math.hypot(a-u,b-v)<(innerWidth<700?64:94)))continue
+ const dot=document.createElement('button')
+ dot.title=g.name+' 種下的'+labels[g.k];dot.setAttribute('aria-label',dot.title);dot.dataset.id=g.id
+ dot.style.left=u+'px';dot.style.top=v+'px';dot.className=g.id===selected?'chosen':''
+ dot.onclick=()=>parent.postMessage({type:'forest-track',id:g.id},location.origin)
+ if(arrival?.id===g.id&&performance.now()-arrival.t<1400){
+ dot.animate([{transform:'translate('+(.15*innerWidth-u)+'px,'+(.86*innerHeight-v)+'px) scale(2)'},{transform:'translate(0,0)'}],{duration:1400,delay:arrival.t-performance.now(),easing:'ease-out'})
+ }
+ nodes.push(dot);placed.push([u,v])
+ if(nodes.length>=18)break
+ }
+ dots.replaceChildren(...nodes)
+ }
  function track(){
- if(follow)parent.postMessage({type:'forest-track',id:follow},location.origin)
+ if(follow)parent.postMessage({type:lastFocus===follow?'forest-story':'forest-track',id:follow},location.origin)
  }
  $('encounter').onclick=track
  $('encounter').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();track()}}
@@ -266,11 +326,11 @@ async function init(){
  }
  function home(on){selected=null;mode(on);eye.set(...(on?[0,.963,-.167]:[0,1.56,5.2]));pitch=on?(first?.09:-.62):-.07;yaw=0;$('place').textContent=on?'葉脈上的瓢蟲':'日南林間漫遊'}
  $('human').onclick=()=>{if(fly){mode(false);eye.y=1.56;pitch=0;$('place').textContent='林間步行'}else home(false)}
- $('bug').onclick=()=>home(true);$('home').onclick=()=>home(false)
+ $('home').onclick=()=>{releaseFocus();home(fly)}
  $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
  if(!document.fullscreenEnabled)$('full').hidden=true
  $('jump').onchange=e=>{
- let n=e.target.selectedIndex;if(!n)return;selected=null
+ let n=e.target.selectedIndex;if(!n)return;releaseFocus()
  let [x,y,h,a]=[[],[-1.27,-4,.82,.67],[1.05,-3,.67,-.82],[0,9.6,3.9,1.11],[0,10,2.65,-.98],[-.9,5,1.9,.64],[0,13,4,-.64]][n]
  eye.set(x,fly?h:1.56,-y);yaw=a;pitch=n<3?fly?-.12:-.45:n===5?.07:fly?.26:.64;dirty=true;$('place').textContent=e.target.value;e.target.selectedIndex=0;e.target.blur()
  }
@@ -278,7 +338,7 @@ async function init(){
  window.onresize=size;size();home(false)
  c.onpointerdown=e=>{drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)}
  c.onlostpointercapture=()=>drag=null
- c.onpointermove=e=>{if(!drag)return;selected=null;yaw-=(e.clientX-drag[0])*.005;pitch=T.MathUtils.clamp(pitch-(e.clientY-drag[1])*.005,-1.5,1.5);drag=[e.clientX,e.clientY];dirty=true}
+ c.onpointermove=e=>{if(!drag||projection)return;releaseFocus();if(overview){eye.x=T.MathUtils.clamp(eye.x-(e.clientX-drag[0])*.035,-22,22);eye.z=T.MathUtils.clamp(eye.z-(e.clientY-drag[1])*.05,-15,24);drag=[e.clientX,e.clientY];dirty=true;return};yaw-=(e.clientX-drag[0])*.005;pitch=T.MathUtils.clamp(pitch-(e.clientY-drag[1])*.005,-1.5,1.5);drag=[e.clientX,e.clientY];dirty=true}
  let key=e=>({ArrowUp:'w',ArrowLeft:'a',ArrowDown:'s',ArrowRight:'d'}[e.key]||e.key.toLowerCase())
  window.onkeydown=e=>{if(!$('garden').open&&e.target.tagName!=='SELECT')keys[key(e)]=1};window.onkeyup=e=>keys[key(e)]=0;window.onblur=()=>keys={}
  document.querySelectorAll('[data-k]').forEach(b=>{b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys[b.dataset.k]=1};b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>keys[b.dataset.k]=0})
@@ -294,6 +354,7 @@ async function init(){
  joy.onlostpointercapture=()=>{dxJoy=dyJoy=0;stick.style.transform=''}
  function nearby(){
  cam.updateMatrixWorld()
+ if(overview){follow=null;$('encounter').hidden=$('target').hidden=true;drawDots();return}
  let best=99,choice=null
  if(guests&&filter!==2){
  const indices=types.map(()=>0)
@@ -308,7 +369,7 @@ async function init(){
  let score=range+1.45*Math.abs(point.x)+.55*Math.abs(point.y)-(row.id===follow?.62:0)-(row.id===selected?8:0)
  if(score<best){best=score;choice={row,range,x,y,h,u:point.x,v:point.y}}
  }}
- follow=choice?.row.id
+ follow=choice?.row.id;$('encounter').dataset.id=follow||""
  $('encounter').hidden=$('target').hidden=!choice
  if(choice){
  const {row,range,x,y,h,u,v}=choice
@@ -337,8 +398,14 @@ async function init(){
  let dt=Math.min(.08,(t-last)/1000);last=t
  let a=(keys.w||0)-(keys.s||0),b=(keys.d||0)-(keys.a||0),up=fly?((keys.e||0)-(keys.q||0)):0
  a+=dyJoy;b+=dxJoy
+ if(overview||projection)a=b=up=0
+ if(motion){
+ const r=Math.min(1,Math.max(0,(t-motion.t)/850)),l=r*r*(3-2*r)
+ eye.lerpVectors(motion.start,motion.end,l);yaw=T.MathUtils.lerp(motion.angle,motion.yaw,l);pitch=T.MathUtils.lerp(motion.tilt,motion.pitch,l);dirty=true
+ if(r===1)motion=null
+ }
  const norm=Math.max(1,Math.hypot(a,b));a/=norm;b/=norm
- if(a||b||up){selected=null;
+ if(a||b||up){releaseFocus();
  travel+=dt;vel=fly?Math.min(2.2,.025*Math.exp(2.3*travel)):1.85
  forward.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw))
  eye.addScaledVector(forward,a*dt*vel).addScaledVector(right,b*dt*vel);eye.y+=up*vel*dt
@@ -355,8 +422,8 @@ async function init(){
  }
  requestAnimationFrame(draw)
  }
- apply(types.map(()=>0),'等待植生牆同步…');$('stats').textContent='讀取公開植栽中…'
- $('filter').onclick=()=>{filter=(filter+1)%3;shadowX=999;$('filter').textContent=['全部植栽','只看遊客植栽','只看原生生態'][filter];dirty=true}
+ document.body.classList.add('overview');overviewPose(null);apply(types.map(()=>0),'等待植生牆同步…');$('stats').textContent='讀取公開植栽中…'
+ $('filter').onclick=()=>{releaseFocus();filter=(filter+1)%3;shadowX=999;$('filter').textContent=['全部植栽','只看遊客植栽','只看原生生態'][filter];dirty=true}
 
  let guests=null,busy=false,byType=[]
  window.addEventListener('message',receive)
