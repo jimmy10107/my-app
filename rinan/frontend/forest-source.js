@@ -55,7 +55,10 @@ async function init(){
  }
  ctx.globalAlpha=1
  const haze=ctx.createRadialGradient(W*.28,H*.11,0,W*.28,H*.11,W*.55);haze.addColorStop(0,'#ffedb582');haze.addColorStop(1,'#ffe19000');ctx.fillStyle=haze;ctx.fillRect(0,0,W,H)
- if(fly&&!first){ctx.drawImage(bug,W*.5-30.6,H*.6+6.3,61.2,71.4)}
+ if(fly&&!first){
+   const ratio=Math.tan(perchFov*Math.PI/360)/Math.tan(cam.fov*Math.PI/360)
+   ctx.drawImage(bug,W*.5-30.6*ratio,H*.5+(H*.1+6.3)*ratio,61.2*ratio,71.4*ratio)
+ }
  }}
  }
  document.body.append(gl.domElement)
@@ -648,10 +651,30 @@ async function init(){
      flightUI()
    }
  }
+ // Widen the whole scene during flight. Keep the HUD and the resting scale unchanged.
+ const perchFov=74,cruiseFov=90
+ let lens=0
+ function flightLens(dt,moving){
+   if(!fly||document.hidden)return
+   let target=0
+   if(!reduced.matches&&!motion){
+     if(roaming&&leg&&!rest){
+       const {elapsed,duration}=leg
+       const rise=Math.min(1.2,duration*.31),approach=Math.min(1.8,duration*.37)
+       target=T.MathUtils.clamp(Math.min(elapsed/rise,(duration-elapsed)/approach),0,1)
+     }else if(!roaming&&moving)target=Math.min(1,travel/1.05)
+   }
+   // Bound interrupted transitions too (manual takeover or releasing the joystick).
+   const step=Math.min(dt,.18)*(roaming?1.65:1.45)
+   lens=reduced.matches?0:lens+T.MathUtils.clamp(target-lens,-step,step)
+   const fov=T.MathUtils.lerp(perchFov,cruiseFov,smooth(lens))
+   if(cam.fov===fov)return
+   cam.fov=fov;cam.updateProjectionMatrix();dirty=true
+ }
  function mode(on){
  fly=on;autoFlight(on&&!reduced.matches&&!selected);$('pov').hidden=!on;beetle.visible=on&&!first;$('lift').hidden=!on;$('human').classList.toggle('on',!on);$('bug').classList.toggle('on',on)
  $('hint').textContent=on?'拖曳轉向 · 搖桿切換手動 · E 升 Q 降':'拖曳看四周 · 搖桿或方向鍵移動'
- cam.near=on?.00045:.025;cam.fov=on?74:64;cam.updateProjectionMatrix();dirty=true;vel=0
+ cam.near=on?.00045:.025;lens=0;cam.fov=on?perchFov:64;cam.updateProjectionMatrix();dirty=true;vel=0
  }
  function home(on){selected=null;mode(on);eye.set(...(on?[0,.963,-.167]:[0,1.56,5.2]));pitch=on?(first?.09:-.62):-.07;yaw=0;$('place').textContent=on?'葉脈上的瓢蟲':'日南林間漫遊'}
  $('human').onclick=()=>{if(fly){mode(false);eye.y=1.56;pitch=0;$('place').textContent='林間步行'}else home(false)}
@@ -864,6 +887,7 @@ async function init(){
  if(roaming&&fly&&!overview&&!projection&&!motion&&!document.hidden&&guests?.length){
    roam(rest>0?Math.min(1,elapsed):Math.min(.18,elapsed),breeze.value)
  }
+ flightLens(elapsed,!!(a||b||up))
  if(windFrame&&!dirty)gl.render(scene,cam)
  if(dirty){
  const altitude=T.MathUtils.clamp((eye.y-3)/21,0,1)
