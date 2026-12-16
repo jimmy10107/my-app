@@ -182,7 +182,7 @@ async function init(){
  }}
  nearby();for(let m of meshes()){m.visible=m.count>0;m.instanceMatrix.needsUpdate=true}
  }
- let projection=false,revision=-1,lastFocus=null,slide=0,nextSlide=0
+ let projection=false,revision=-1,lastFocus=null,nextSlide=0
  function focusRecord(g){
  const target=visitors.filter(v=>Math.floor(v[0]/3)===g.k)[g.index]
  if(!target)return
@@ -226,19 +226,69 @@ async function init(){
    document.body.classList.toggle('overview',active)
    shadowX=999
  }
- function cycleProjection(t){
-   const from=snapshot()
-   if(overview){
-     aerial(false)
-     focusRecord(guests[guests.length-1-(slide++%guests.length)])
-     nextSlide=t+10500
-   }else{
-     aerial(true);overviewPose(null)
-     nextSlide=t+13500
-   }
-   flyFrom(from)
+ // Automated projection stays at walking eye height throughout each leg.
+ const linger=9000,visited=new Set()
+ let walk=null,stepOffset=0
+ const shortest=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a))
+ const smooth=x=>{x=T.MathUtils.clamp(x,0,1);return x*x*(3-2*x)}
+ function stopAt(g,t){
+   walk=null;stepOffset=0
+   if(g){focusRecord(g);visited.add(g.id)}
+   nextSlide=t+linger
  }
- 
+ function beginWalk(t){
+   if(!guests.length)return
+   if(guests.length===1&&selected===guests[0].id){nextSlide=t+linger;return}
+   const grouped=types.map((_,k)=>visitors.filter(v=>Math.floor(v[0]/3)===k))
+   const treesOnRoute=[...native,...visitors].filter(p=>trees.includes(Math.floor(p[0]/3)))
+   if(!guests.some(g=>g.id!==selected&&!visited.has(g.id)))visited.clear()
+   const previous=guests.find(g=>g.id===selected)
+   let winner=null,best=Infinity
+   for(const g of guests){
+     if(g.id===selected||visited.has(g.id))continue
+     const [,x,y]=grouped[g.k][g.index]
+     const radius=[1.35,1.5,3,3,1.8,3][g.k]
+     const dx=x+(x<0?1:-1)*radius*.6-eye.x,dz=-y+radius*.8-eye.z
+     const length=Math.hypot(dx,dz),heading=Math.atan2(-dx,-dz)
+     let cost=Math.abs(length-4.2)+Math.abs(shortest(yaw,heading))*.85+(previous?.k===g.k?1.2:0)
+     if(length<1.5)cost+=5
+     if(cost>=best)continue
+     for(const [,tx,ty] of treesOnRoute){
+       const rx=tx-eye.x,rz=-ty-eye.z
+       const u=T.MathUtils.clamp((rx*dx+rz*dz)/Math.max(.001,length*length),0,1)
+       if(Math.hypot(rx-u*dx,rz-u*dz)<.46)cost+=14
+       if(cost>=best)break
+     }
+     if(cost<best){winner=g;best=cost}
+   }
+   if(!winner){nextSlide=t+linger;return}
+   if(reduced.matches){stopAt(winner,t);return}
+   const start=snapshot()
+   focusRecord(winner)
+   const end=snapshot(),distance=start.pos.distanceTo(end.pos)
+   const heading=distance<.15?start.yaw:Math.atan2(start.pos.x-end.pos.x,start.pos.z-end.pos.z)
+   const turn=shortest(start.yaw,heading),finish=shortest(heading,end.yaw)
+   const lead=.65+Math.abs(turn)*.53,tail=.75+Math.abs(finish)*.55
+   walk={start,end,id:winner.id,distance,turn,finish,lead,tail,elapsed:0,at:t,seconds:Math.max(1.5,distance/1.4+.65)}
+   eye.copy(start.pos);yaw=start.yaw;pitch=start.pitch;selected=null;dirty=true
+ }
+ function advanceWalk(t){
+   const w=walk
+   const {start,end,turn,finish,lead,tail,seconds,distance}=w
+   if(!document.hidden)w.elapsed+=Math.min(.5,Math.max(0,(t-w.at)*.001))
+   w.at=t
+   const a=smooth(w.elapsed/lead),b=smooth((w.elapsed-lead-seconds+.55)/tail)
+   const u=T.MathUtils.clamp((w.elapsed-lead+.28)/seconds,0,1)
+   // Smooth acceleration over the first and last 15%, steady pace in between.
+   const ramp=.15
+   const progress=(u<ramp?u*u/(2*ramp):u>1-ramp?1-ramp-(1-u)**2/(2*ramp):u-ramp/2)/(1-ramp)
+   eye.lerpVectors(start.pos,end.pos,progress);eye.y=1.56
+   yaw=start.yaw+turn*a+finish*b
+   pitch=T.MathUtils.lerp(T.MathUtils.lerp(start.pitch,-.075,a),end.pitch,b)
+   stepOffset=.012*Math.sin(progress*distance*9.4)*Math.sin(Math.PI*u)
+   dirty=true
+   if(b>=1)stopAt(guests.find(g=>g.id===w.id),t)
+ }
  function releaseFocus(){
    selected=null;motion=null
    if(lastFocus&&!release){release=true;parent.postMessage({type:'forest-release',id:lastFocus},location.origin)}
@@ -262,18 +312,24 @@ async function init(){
  document.body.classList.toggle('locked',!!focus)
  const newest=records.at(-1)
  const fresh=guests&&newest&&newest.id!==guests.at(-1)?.id&&!guests.some(g=>g.id===newest.id)
- if(fresh)slide=0
+
  const old=guests?.find(r=>r.id===focus),g=records.find(r=>r.id===focus)
  guests=records;byType=types.map((t,k)=>records.filter(r=>r.k===k))
  apply(nums,offline?'連線不穩，保留上次同步':'已同步 · 靠近看種植者')
  if(changed||lastFocus!==focus||revision!==event.data.revision||old?.index!==g?.index||old?.k!==g?.k){
  const start=snapshot(),wasHigh=overview
- aerial(view==='wall'||projection&&!focus)
- if(overview&&projection)nextSlide=performance.now()+11000
+ aerial(view==='wall')
+ walk=null;stepOffset=0
+ if(changed)visited.clear()
  haltUntil=0
  motion=null;keys={};dxJoy=dyJoy=0
  if(changed){drag=null;ignoreClickUntil=0;filter=0;$('filter').textContent='全部植栽';shadowX=999}
- if(overview){if(changed||g||projection)overviewPose(g);else selected=null}
+ if(projection){
+   const current=records.find(r=>r.id===selected)
+   if(g||changed||!current)stopAt(g||current||newest,performance.now())
+   else nextSlide=performance.now()
+   if(!records.length)home(false)
+ }else if(overview){if(changed||g)overviewPose(g);else selected=null}
  else if(g){
  focusRecord(g)
  if(view==='bug'){
@@ -285,9 +341,11 @@ async function init(){
  if(['bug','forest'].includes(prev)&&!projection){mode(view==='bug');eye.y=fly?.86:1.56;pitch=fly?-.32:-.09}
  else home(view==='bug')
  }else selected=null
- if(prev&&(wasHigh||overview)&&!(view==='wall'&&!changed&&!g))flyFrom(start)
+ if(!projection&&prev&&(wasHigh||overview)&&!(view==='wall'&&!changed&&!g))flyFrom(start)
   release=false;lastFocus=focus;revision=event.data.revision
  }
+ if(projection&&!focus&&!records.length){walk=null;stepOffset=0;selected=null}
+ if(projection&&!focus&&records.length&&((walk&&!seen.has(walk.id))||(!walk&&!seen.has(selected))))stopAt(newest,performance.now())
  if(fresh&&overview&&!focus&&!projection&&!motion){
  const from=snapshot();overviewPose(newest);flyFrom(from);arrival={id:newest.id,t:performance.now()+(motion?3200:0)}
  }
@@ -537,7 +595,7 @@ async function init(){
  joy.onlostpointercapture=()=>{dxJoy=dyJoy=0;stick.style.transform=''}
  function nearby(){
  cam.updateMatrixWorld()
- if(overview||motion){follow=null;$('encounter').hidden=$('target').hidden=true;if(!motion&&guests)drawDots();return}
+ if(overview||motion||walk){follow=null;$('encounter').hidden=$('target').hidden=true;if(overview&&!motion&&guests)drawDots();return}
  let best=99,choice=null
  if(guests&&filter!==2){
  const indices=types.map(()=>0)
@@ -609,7 +667,16 @@ async function init(){
    if(slowFrames>=5){lightAerial=true;shadowX=999;gl.setPixelRatio(Math.min(1.6,devicePixelRatio,Math.sqrt(1600000/(innerWidth*innerHeight))));dirty=true}
  }
  let dt=Math.min(.08,(t-last)/1000);last=t
- if(!motion&&projection&&!lastFocus&&guests?.length&&!document.hidden&&t>=nextSlide&&t>=haltUntil&&!drag)cycleProjection(t)
+ if(projection&&guests?.length&&!document.hidden){
+   if(walk)advanceWalk(t)
+   else if(t>=nextSlide){
+     if(lastFocus){
+       nextSlide=t+linger
+       parent.postMessage({type:'forest-release',id:lastFocus},location.origin)
+     }else beginWalk(t)
+   }
+ }
+ document.body.classList.toggle('walking',!!walk)
  if(guests?.length&&overview&&!motion&&!paused&&!drag&&!document.hidden&&t>=haltUntil){
    orbitAngle=(orbitAngle+Math.min(.2,(t-(draw.orbitTime||t))/1000)*Math.PI/60)%(Math.PI*2)
    placeOrbit()
@@ -654,7 +721,8 @@ async function init(){
  scene.fog.density=.034-.024*altitude
  cam.rotation.set(pitch,yaw,0,'YXZ');cam.position.copy(eye)
  if(fly)beetle.visible=!first&&!motion
- if(fly&&!first&&!motion){beetle.position.copy(eye);beetle.rotation.set(.25,yaw,0,"YXZ");cam.translateZ(cam.aspect<.8?.025:.017);cam.translateY(cam.aspect<.8?.0036:.0024)}
+ if(fly&&!first&&!motion){beetle.position.copy(eye);beetle.quaternion.copy(cam.quaternion);beetle.rotateX(.63);cam.translateZ(cam.aspect<.8?.025:.017);cam.translateY(cam.aspect<.8?.0036:.0024)}
+ if(walk)cam.position.y+=stepOffset
  if(!fly&&travel&&!matchMedia('(prefers-reduced-motion: reduce)').matches)cam.position.y+=.016*Math.sin(travel*9)
  const high=eye.y>7,sx=high?orbitX:eye.x,z=high?orbitZ:eye.z
  if(gl.isWebGLRenderer&&(Math.abs(sx-shadowX)+Math.abs(z-shadowZ)>3||draw.high!==high)){
