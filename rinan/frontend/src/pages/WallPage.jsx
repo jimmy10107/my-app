@@ -28,6 +28,18 @@ export function WallPage() {
   const view = ['forest','bug','projection'].includes(requested) ? requested : 'wall';
   const display = view === 'wall' || view === 'projection';
   const frame = useRef(null);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add('wall-active');
+    function preventPull(event) {
+      if (!event.target.closest('.plant-search__panel, .story-card, input, select, textarea') && event.cancelable) event.preventDefault();
+    }
+    document.addEventListener('touchmove', preventPull, { passive: false, capture: true });
+    return () => {
+      document.removeEventListener('touchmove', preventPull, true);
+      root.classList.remove('wall-active');
+    };
+  }, []);
   const [revision, retryLocate] = useState(0);
   function switchMode(mode) {
     setSearchParams(current => {
@@ -261,7 +273,7 @@ export function WallPage() {
 
   return (
     <div className={'wall unified view-' + view}>
-      <iframe ref={frame} title="日南林間漫遊" src="/forest/index.html?v=aerial2" allowFullScreen
+      <iframe ref={frame} title="日南林間漫遊" src="/forest/index.html?v=drone3" allowFullScreen
         onLoad={sendForest} style={{position:'absolute',inset:0,width:'100%',height:'100%',border:0}} />
       <div className="wall__hud">
         <header className="wall__header">

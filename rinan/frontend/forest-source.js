@@ -136,7 +136,7 @@ async function init(){
  dirty=true
  }
  function put(m,x,y,z,a,s){
- dummy.position.set(x,z,-y);dummy.rotation.set(overview&&m.material.map?-.58:0,a,0,'YXZ');dummy.scale.setScalar(s);dummy.updateMatrix();m.setMatrixAt(m.count++,dummy.matrix)
+ dummy.position.set(x,z,-y);dummy.rotation.set(eye.y>7&&m.material.map?-.58:0,a,0,'YXZ');dummy.scale.setScalar(s);dummy.updateMatrix();m.setMatrixAt(m.count++,dummy.matrix)
  }
  const meshes=()=>[...cards,...Object.values(models),pin]
  function update(){
@@ -145,8 +145,8 @@ async function init(){
  if((filter===1&&arr===native)||(filter===2&&arr===visitors))continue
  for(let [id,x,y,z,a,s] of arr){
  let k=Math.floor(id/3),dx=x-eye.x,dy=y+eye.z,dist=dx*dx+dy*dy
- if(!overview&&dist>2200)continue
- let near=models[k],detail=(overview&&!motion||!overview&&dist<[4,6,20,19,6,24][k])&&near.count<128
+ if(eye.y<7&&dist>2200)continue
+ let near=models[k],detail=(eye.y>7?!lightAerial:dist<[4,6,20,19,6,24][k])&&near.count<128
  put(detail?near:cards[id],x,y,z,detail?a:yaw,s)
  
  }}
@@ -166,7 +166,49 @@ async function init(){
  }
  let guests=null,byType=[]
  let view='',overview=false,motion=null,release=false
- const dots=$('points')
+ const dots=$('points'),reduced=matchMedia('(prefers-reduced-motion: reduce)')
+ let orbitAngle=0,haltUntil=0,paused=reduced.matches,orbitX=0,orbitZ=-6,orbitHeight=34
+ function placeOrbit(){
+   yaw=orbitAngle;pitch=cam.aspect<.8?-1.07:-.94
+   const radius=(orbitHeight-1.5)/Math.tan(-pitch)
+   eye.set(orbitX+Math.sin(yaw)*radius,orbitHeight,orbitZ+Math.cos(yaw)*radius)
+   dirty=true
+ }
+ function pauseForInput(){haltUntil=performance.now()+5500}
+ function updateOrbitControl(){
+   $('orbit').textContent=paused?'▶':'Ⅱ'
+   $('orbit').setAttribute('aria-label',paused?'繼續環繞':'暫停環繞')
+ }
+ $('orbit').onclick=()=>{paused=!paused;haltUntil=0;updateOrbitControl()}
+ updateOrbitControl()
+ function snapshot(){return {pos:eye.clone(),yaw,pitch}}
+ function flyFrom(from){
+   if(reduced.matches||from.pos.distanceTo(eye)<.05){motion=null;return}
+   const end=snapshot()
+   const turn=end.yaw-from.yaw
+   end.yaw=from.yaw+Math.atan2(Math.sin(turn),Math.cos(turn))
+   motion={from,end,t:performance.now(),duration:3200}
+   eye.copy(from.pos);yaw=from.yaw;pitch=from.pitch
+   dirty=true
+ }
+ function aerial(active){
+   overview=active
+   document.body.classList.toggle('overview',active)
+   shadowX=999
+ }
+ function cycleProjection(t){
+   const from=snapshot()
+   if(overview){
+     aerial(false)
+     focusRecord(guests[guests.length-1-(slide++%guests.length)])
+     nextSlide=t+10500
+   }else{
+     aerial(true);overviewPose(null)
+     nextSlide=t+13500
+   }
+   flyFrom(from)
+ }
+ 
  function releaseFocus(){
    selected=null;motion=null
    if(lastFocus&&!release){release=true;parent.postMessage({type:'forest-release',id:lastFocus},location.origin)}
@@ -174,32 +216,34 @@ async function init(){
  function overviewPose(g){
    mode(false)
    const spot=g&&visitors.filter(v=>Math.floor(v[0]/3)===g.k)[g.index]
-   const height=cam.aspect<.8?34:25
-   pitch=cam.aspect<.8?-1.07:-.94
-   eye.set(spot?spot[1]:0,height,(spot?-spot[2]:-6)+(height-1.5)/Math.tan(-pitch))
-   yaw=0;selected=g?.id||null
+   orbitHeight=cam.aspect<.8?34:25
+   orbitX=spot?spot[1]:0;orbitZ=spot?-spot[2]:-6
+   selected=g?.id||null;placeOrbit()
  }
- function receive(event){
+  function receive(event){
  if(event.source!==parent||event.origin!==location.origin||event.data?.type!=='rinan-wall')return
  const {rows,focus,offline}=event.data
  const records=[],nums=types.map(()=>0),seen=new Set()
  for(let row of rows){let k=types.indexOf(row.plant_type);if(k<0||seen.has(row.id))continue;seen.add(row.id);records.push({id:row.id,k,index:nums[k]++,name:row.display_name||"日南的一位朋友",note:row.message||""})}
  const prev=view,changed=prev!==event.data.view
- view=event.data.view;projection=view==='projection';overview=view==='wall'
+ view=event.data.view;projection=view==='projection'
  document.body.classList.toggle('showcase',projection)
- document.body.classList.toggle('overview',overview)
+
  document.body.classList.toggle('locked',!!focus)
  const newest=records.at(-1)
  const fresh=guests&&newest&&newest.id!==guests.at(-1)?.id&&!guests.some(g=>g.id===newest.id)
- if(fresh){slide=0;nextSlide=0}
+ if(fresh)slide=0
  const old=guests?.find(r=>r.id===focus),g=records.find(r=>r.id===focus)
  guests=records;byType=types.map((t,k)=>records.filter(r=>r.k===k))
  apply(nums,offline?'連線不穩，保留上次同步':'已同步 · 靠近看種植者')
  if(changed||lastFocus!==focus||revision!==event.data.revision||old?.index!==g?.index||old?.k!==g?.k){
- const start=eye.clone(),angle=yaw,tilt=pitch
+ const start=snapshot(),wasHigh=overview
+ aerial(view==='wall'||projection&&!focus)
+ if(overview&&projection)nextSlide=performance.now()+11000
+ haltUntil=0
  motion=null;keys={};dxJoy=dyJoy=0
  if(changed){filter=0;$('filter').textContent='全部植栽';shadowX=999}
- if(overview){if(changed||g)overviewPose(g);else selected=null}
+ if(overview){if(changed||g||projection)overviewPose(g);else selected=null}
  else if(g){
  focusRecord(g)
  if(view==='bug'){
@@ -211,21 +255,18 @@ async function init(){
  if(['bug','forest'].includes(prev)&&!projection){mode(view==='bug');eye.y=fly?.86:1.56;pitch=fly?-.32:-.09}
  else home(view==='bug')
  }else selected=null
- if(prev&&changed&&(prev==='wall'||overview)&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
- motion={start,angle,tilt,end:eye.clone(),yaw,pitch,t:performance.now()}
+ if(prev&&(wasHigh||overview)&&!(view==='wall'&&!changed&&!g))flyFrom(start)
+  release=false;lastFocus=focus;revision=event.data.revision
  }
- release=false;lastFocus=focus;revision=event.data.revision;nextSlide=0
+ if(fresh&&overview&&!focus&&!projection&&!motion){
+ const from=snapshot();overviewPose(newest);flyFrom(from);arrival={id:newest.id,t:performance.now()+(motion?3200:0)}
  }
- if(fresh&&overview&&!focus){
- motion=null;
- const spot=visitors.filter(v=>Math.floor(v[0]/3)===newest.k)[newest.index]
- if(spot){overviewPose(newest);arrival={id:newest.id,t:performance.now()}}
- }
- dirty=true
+  dirty=true
  }
  let arrival=null
  function drawDots(){
  const placed=[],nodes=[]
+ const existing=new Map(Array.from(dots.children,b=>[b.dataset.id,b]))
  const ordered=guests.slice().reverse().sort((a,b)=>Number(b.id===selected)-Number(a.id===selected))
  const grouped=types.map((_,k)=>visitors.filter(v=>Math.floor(v[0]/3)===k))
  for(const g of ordered){
@@ -234,17 +275,18 @@ async function init(){
  const u=(1+point.x)*innerWidth/2,v=(1-point.y)*innerHeight/2
  if(point.z>1||point.z< -1||u>innerWidth-82&&Math.abs(v-innerHeight*.5)<85||u<25||u>innerWidth-25||v<Math.max(130,innerHeight*.36)||v>innerHeight-(innerWidth<941?194:160))continue
  if(placed.some(([a,b])=>Math.hypot(a-u,b-v)<(innerWidth<700?64:94)))continue
- const dot=document.createElement('button')
+ const dot=existing.get(g.id)||document.createElement('button');existing.delete(g.id)
  dot.title=g.name+' 種下的'+labels[g.k];dot.setAttribute('aria-label',dot.title);dot.dataset.id=g.id
  dot.style.left=u+'px';dot.style.top=v+'px';dot.className=g.id===selected?'chosen':''
- dot.onclick=()=>parent.postMessage({type:'forest-track',id:g.id},location.origin)
- if(arrival?.id===g.id&&performance.now()-arrival.t<1400){
+ dot.onpointerdown=dot.onfocus=pauseForInput;dot.onclick=()=>parent.postMessage({type:'forest-track',id:g.id},location.origin)
+ if(arrival?.id===g.id&&!dot.getAnimations().length&&performance.now()-arrival.t<1400){
  dot.animate([{transform:'translate('+(.15*innerWidth-u)+'px,'+(.86*innerHeight-v)+'px) scale(2)'},{transform:'translate(0,0)'}],{duration:1400,delay:arrival.t-performance.now(),easing:'ease-out'})
  }
  nodes.push(dot);placed.push([u,v])
  if(nodes.length>=18)break
  }
- dots.replaceChildren(...nodes)
+ for(const node of existing.values())node.remove()
+ for(const node of nodes)if(!node.isConnected)dots.append(node)
  }
  function track(){
  if(follow)parent.postMessage({type:lastFocus===follow?'forest-story':'forest-track',id:follow},location.origin)
@@ -347,17 +389,27 @@ async function init(){
  function size(){gl.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();if(overview){motion=null;overviewPose(guests?.find(g=>g.id===selected))}dirty=true}
  function aerialZoom(factor){
    if(!overview||motion)return
-   const height=T.MathUtils.clamp(eye.y*factor,13,65)
-   eye.z+=(height-eye.y)/Math.tan(-pitch);eye.y=height;dirty=true
+   orbitHeight=T.MathUtils.clamp(orbitHeight*factor,13,65);pauseForInput();placeOrbit()
  }
  $('higher').onclick=()=>aerialZoom(1.28)
  $('lower').onclick=()=>aerialZoom(1/1.28)
  c.onwheel=e=>{if(overview){e.preventDefault();aerialZoom(Math.exp(Math.sign(e.deltaY)*.09))}}
  window.onresize=size;size();home(false)
- c.onpointerdown=e=>{drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)}
+ c.onpointerdown=e=>{pauseForInput();drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)}
  c.onlostpointercapture=()=>drag=null
- c.onpointermove=e=>{if(!drag||projection)return;releaseFocus();if(overview){pitch=cam.aspect<.8?-1.07:-.94;yaw=0;eye.y=Math.max(13,eye.y);eye.x=T.MathUtils.clamp(eye.x-(e.clientX-drag[0])*eye.y*1.4/innerHeight,-28,28);eye.z=T.MathUtils.clamp(eye.z-(e.clientY-drag[1])*eye.y*1.7/innerHeight,-16,46);drag=[e.clientX,e.clientY];dirty=true;return};yaw-=(e.clientX-drag[0])*.005;pitch=T.MathUtils.clamp(pitch-(e.clientY-drag[1])*.005,-1.5,1.5);drag=[e.clientX,e.clientY];dirty=true}
- let key=e=>({ArrowUp:'w',ArrowLeft:'a',ArrowDown:'s',ArrowRight:'d'}[e.key]||e.key.toLowerCase())
+ c.onpointermove=e=>{
+ if(!drag||motion||projection&&!overview)return
+ const dx=e.clientX-drag[0],dy=e.clientY-drag[1]
+ drag=[e.clientX,e.clientY];pauseForInput()
+ if(!projection)releaseFocus()
+ if(overview){
+   const u=dx*orbitHeight*1.4/innerHeight,v=dy*orbitHeight*1.7/innerHeight
+   orbitX=T.MathUtils.clamp(orbitX-u*Math.cos(yaw)+v*Math.sin(yaw),-28,28)
+   orbitZ=T.MathUtils.clamp(orbitZ+u*Math.sin(yaw)-v*Math.cos(yaw),-32,22)
+   placeOrbit()
+ }else{yaw-=dx*.005;pitch=T.MathUtils.clamp(pitch-dy*.005,-1.5,1.5);dirty=true}
+ }
+  let key=e=>({ArrowUp:'w',ArrowLeft:'a',ArrowDown:'s',ArrowRight:'d'}[e.key]||e.key.toLowerCase())
  window.onkeydown=e=>{if(!$('garden').open&&e.target.tagName!=='SELECT')keys[key(e)]=1};window.onkeyup=e=>keys[key(e)]=0;window.onblur=()=>keys={}
  document.querySelectorAll('[data-k]').forEach(b=>{b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys[b.dataset.k]=1};b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>keys[b.dataset.k]=0})
   let follow=null
@@ -372,7 +424,7 @@ async function init(){
  joy.onlostpointercapture=()=>{dxJoy=dyJoy=0;stick.style.transform=''}
  function nearby(){
  cam.updateMatrixWorld()
- if(overview){follow=null;$('encounter').hidden=$('target').hidden=true;drawDots();return}
+ if(overview||motion){follow=null;$('encounter').hidden=$('target').hidden=true;if(!motion&&guests)drawDots();return}
  let best=99,choice=null
  if(guests&&filter!==2){
  const indices=types.map(()=>0)
@@ -407,22 +459,39 @@ async function init(){
  img.src='./flora'+id+'.webp'
  }
  }
- let last=performance.now(),shadowX=999,shadowZ=999
+ let slowFrames=0,lightAerial=false,last=performance.now(),shadowX=999,shadowZ=999
  function draw(t){
- if(projection&&!lastFocus&&guests?.length&&!document.hidden&&t>=nextSlide){
- focusRecord(guests[guests.length-1-(slide++%guests.length)])
- nextSlide=t+10000
+ // Only count continuously rendered frames, not a tab waking from sleep.
+ if(!lightAerial&&overview&&guests?.length&&!paused&&!document.hidden&&t>=haltUntil){
+   slowFrames=t-last>72?slowFrames+1:0
+   if(slowFrames>=5){lightAerial=true;shadowX=999;gl.setPixelRatio(1);dirty=true}
  }
  let dt=Math.min(.08,(t-last)/1000);last=t
- let a=(keys.w||0)-(keys.s||0),b=(keys.d||0)-(keys.a||0),up=fly?((keys.e||0)-(keys.q||0)):0
- a+=dyJoy;b+=dxJoy
- if(overview||projection)a=b=up=0
- if(motion){
- const r=Math.min(1,Math.max(0,(t-motion.t)/850)),l=r*r*(3-2*r)
- eye.lerpVectors(motion.start,motion.end,l);yaw=T.MathUtils.lerp(motion.angle,motion.yaw,l);pitch=T.MathUtils.lerp(motion.tilt,motion.pitch,l);dirty=true
- if(r===1)motion=null
+ if(!motion&&projection&&!lastFocus&&guests?.length&&!document.hidden&&t>=nextSlide&&t>=haltUntil&&!drag)cycleProjection(t)
+ if(guests?.length&&overview&&!motion&&!paused&&!drag&&!document.hidden&&t>=haltUntil){
+   orbitAngle=(orbitAngle+Math.min(.2,(t-(draw.orbitTime||t))/1000)*Math.PI/60)%(Math.PI*2)
+   placeOrbit()
  }
- const norm=Math.max(1,Math.hypot(a,b));a/=norm;b/=norm
+ draw.orbitTime=t
+  let a=(keys.w||0)-(keys.s||0),b=(keys.d||0)-(keys.a||0),up=fly?((keys.e||0)-(keys.q||0)):0
+ a+=dyJoy;b+=dxJoy
+ if(overview||projection||motion)a=b=up=0
+ if(motion){
+ const {from,end,duration}=motion
+ const r=T.MathUtils.clamp((t-motion.t)/duration,0,1),l=r*r*r*(10+r*(-15+6*r))
+ yaw=T.MathUtils.lerp(from.yaw,end.yaw,l)
+ eye.lerpVectors(from.pos,end.pos,l)
+ // Interpolate the look-at point, then recover camera offset around it.
+ const offset=p=>p.pos.y>7?(p.pos.y-1.5)/Math.tan(-p.pitch):1.6
+ const d0=offset(from),d1=offset(end),d=d0*(1-l)+d1*l
+ eye.x+=Math.sin(yaw)*d-Math.sin(from.yaw)*d0*(1-l)-Math.sin(end.yaw)*d1*l
+ eye.z+=Math.cos(yaw)*d-Math.cos(from.yaw)*d0*(1-l)-Math.cos(end.yaw)*d1*l
+ pitch=Math.atan2((1-l)*d0*Math.tan(from.pitch)+l*d1*Math.tan(end.pitch),d)
+ dirty=true
+ if(r===1){motion=null;shadowX=999}
+ }
+ document.body.classList.toggle('flying',!!motion)
+  const norm=Math.max(1,Math.hypot(a,b));a/=norm;b/=norm
  if(a||b||up){releaseFocus();
  travel+=dt;vel=fly?Math.min(2.2,.025*Math.exp(2.3*travel)):1.85
  forward.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw))
@@ -433,19 +502,21 @@ async function init(){
  const altitude=T.MathUtils.clamp((eye.y-3)/21,0,1)
  scene.fog.density=.039-.029*altitude
  cam.rotation.set(pitch,yaw,0,'YXZ');cam.position.copy(eye)
- if(fly&&!first){beetle.position.copy(eye);beetle.rotation.y=yaw;cam.translateZ(cam.aspect<.8?.028:.018);cam.translateY(cam.aspect<.8?.004:.0045)}
+ if(fly)beetle.visible=!first&&!motion
+ if(fly&&!first&&!motion){beetle.position.copy(eye);beetle.rotation.y=yaw;cam.translateZ(cam.aspect<.8?.028:.018);cam.translateY(cam.aspect<.8?.004:.0045)}
  if(!fly&&travel&&!matchMedia('(prefers-reduced-motion: reduce)').matches)cam.position.y+=.016*Math.sin(travel*9)
- if(gl.isWebGLRenderer&&((overview&&!motion)||Math.abs(eye.x-shadowX)+Math.abs(eye.z-shadowZ)>3||!hd[0])){
- shadowX=eye.x;shadowZ=eye.z;const z=overview?eye.z-eye.y/Math.tan(Math.max(.6,-pitch)):eye.z
- const radius=overview?38:18
- Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,far:110});sun.shadow.camera.updateProjectionMatrix()
- sun.position.set(eye.x-22,38,z-20);sun.target.position.set(eye.x,0,z);sun.target.updateMatrixWorld();gl.shadowMap.needsUpdate=true
+ const high=eye.y>7,sx=high?orbitX:eye.x,z=high?orbitZ:eye.z
+ if(gl.isWebGLRenderer&&(Math.abs(sx-shadowX)+Math.abs(z-shadowZ)>3||draw.high!==high)){
+ draw.high=high;shadowX=sx;shadowZ=z
+ const radius=high?38:18
+  Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,far:110});sun.shadow.camera.updateProjectionMatrix()
+ sun.position.set(sx-22,38,z-20);sun.target.position.set(sx,0,z);sun.target.updateMatrixWorld();gl.shadowMap.needsUpdate=true
  }
  update();gl.render(scene,cam);dirty=false;window.forestShown()
  }
  requestAnimationFrame(draw)
  }
- document.body.classList.add('overview');overviewPose(null);apply(types.map(()=>0),'等待植生牆同步…');$('stats').textContent='讀取公開植栽中…'
+ aerial(true);overviewPose(null);apply(types.map(()=>0),'等待植生牆同步…');$('stats').textContent='讀取公開植栽中…'
  $('filter').onclick=()=>{releaseFocus();filter=(filter+1)%3;shadowX=999;$('filter').textContent=['全部植栽','只看遊客植栽','只看原生生態'][filter];dirty=true}
 
 

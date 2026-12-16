@@ -36,3 +36,7 @@
 .unified .plant-search__selection{top:65px;padding:0 8px}
 .unified:is(.view-forest,.view-bug) .wall__music{left:160px}
 }
+html.wall-active,html.wall-active body{overflow:hidden;overscroll-behavior:none;height:100%}
+html.wall-active body{position:fixed;inset:0;width:100%;margin:0}
+.unified iframe,.unified .views,.unified .wall__header{touch-action:none;overscroll-behavior:none}
+.unified .plant-search__panel,.unified .story-card{overscroll-behavior:contain;touch-action:pan-y}
