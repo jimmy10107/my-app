@@ -1,10 +1,11 @@
+import {specimens} from './botany.mjs'
 import {gunzipSync} from 'three/addons/libs/fflate.module.js'
 import * as T from 'three'
 const $=id=>document.getElementById(id)
 async function init(){
- const data=JSON.parse(new TextDecoder().decode(gunzipSync(new Uint8Array(await (await fetch('./scene.bin')).arrayBuffer()))))
  window.phase('正在啟動 3D 畫面…')
  const scene=new T.Scene(),cam=new T.PerspectiveCamera(66,1,.02,220),gl=(()=>{try{return new T.WebGLRenderer({antialias:true,powerPreference:"high-performance"})}catch{document.querySelector('small').textContent='日南稻站 · 輕量模式';return fallback()}})()
+ const data=gl.isWebGLRenderer?await (await fetch('./slots.json')).json():JSON.parse(new TextDecoder().decode(gunzipSync(new Uint8Array(await (await fetch('./scene.bin')).arrayBuffer()))))
  function fallback(){
  const c=document.createElement('canvas'),ctx=c.getContext('2d'),pictures=[]
  const bug=document.createElement('canvas');bug.width=120;bug.height=140
@@ -66,7 +67,7 @@ async function init(){
  let sun=new T.DirectionalLight(0xffe2aa,2.15);sun.position.set(-12,19,-6);sun.castShadow=true;scene.add(sun)
  gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFSoftShadowMap;gl.shadowMap.autoUpdate=false;gl.shadowMap.needsUpdate=true
  Object.assign(sun.shadow.camera,{left:-18,right:18,top:18,bottom:-18,near:.1,far:60});sun.shadow.camera.updateProjectionMatrix();sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.00025;sun.shadow.normalBias=.009
- let beetle,counts=0
+ let beetle=new T.Group(),counts=0
  const dummy=new T.Object3D(),mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
  const labels=['水稻','芋頭','臺灣欒樹','構樹','甜根子草','木麻黃'],types=['rice','taro','koelreuteria','broussonetia','miscanthus','casuarina']
  const cards=[],models={},details={},ready=[],slots=[],native=[],visitors=[]
@@ -81,7 +82,7 @@ async function init(){
  if(name==='瓢蟲'){beetle=new T.Mesh(g,new T.MeshPhongMaterial({vertexColors:true,shininess:45,side:T.DoubleSide}));scene.add(beetle);continue}
  if(!img){for(let [x,y,z,a,s] of ps){const m=new T.Mesh(g,mat);m.position.set(x+.82,z,-y);m.rotation.y=a;m.scale.setScalar(s);scene.add(m);details[name]=m}continue}
  const k=labels.indexOf(name.slice(0,-1)),id=k*3+Number(name.slice(-1))
- if(vs.length)models[k]=layer(g,mat,128)
+ if(gl.isWebGLRenderer){for(let p of ps)slots.push([id,...p]);continue}
  const bytes=Uint8Array.from(atob(img),x=>x.charCodeAt(0)), pixels=new Uint8Array(128*192*4)
  for(let i=0;i<128*192;i++){let j=bytes[256+i]*4;for(let n=0;n<4;n++)pixels[i*4+n]=bytes[j+n]}
  const tex=new T.DataTexture(pixels,128,192);tex.flipY=true;tex.colorSpace=T.SRGBColorSpace;tex.generateMipmaps=true;tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;tex.needsUpdate=true
@@ -89,24 +90,9 @@ async function init(){
  for(let p of ps)slots.push([id,...p])
  }
 
+ const layers=[],farParts=[],nearbyParts=[],leafMaterials=[],fineParts=[]
  const trees=[2,3,5],tops=[],bark=[],heightOf=[1.16,1.32,7,6,2.85,9]
  const barkMat=new T.MeshStandardMaterial({color:0x826147,roughness:.93})
- for(let n=0;n<6;n++){
- const k=trees[n%3],w=[6.55,6,4.5][n%3]
- const geo=new T.PlaneGeometry(w,w,14,14),p=geo.attributes.position
- for(let i=0;i<p.count;i++){
- const x=p.getX(i),y=p.getY(i)
- p.setZ(i,w*(.24-.78*(x*x+y*y)/(w*w))+.09*Math.sin(x*3.7+y*2))
- }
- geo.rotateX(-Math.PI/2)
- const top=layer(geo,new T.MeshBasicMaterial({side:T.DoubleSide,alphaTest:.34,alphaToCoverage:true}),512)
- top.castShadow=true;tops.push(top)
- if(n<3){
- const h=heightOf[k]*.56
- const stem=layer(new T.CylinderGeometry(.072,.155,h,14).translate(0,h/2,0),barkMat,768)
- stem.castShadow=stem.receiveShadow=true;bark.push(stem)
- }
- }
  const pin=layer(new T.SphereGeometry(.048,6,4),new T.MeshBasicMaterial({color:0xffbd38}),512)
  // Keep one stable, mixed landscape slot per approved planting.
  const pools=Array.from({length:6},()=>[])
@@ -147,40 +133,51 @@ async function init(){
  visitors.push([k*3+i%3,x,y,0,a,.8+.11*Math.cos(i*9)])
  }
  })
- for(let [i,m] of cards.entries()){
- let n=visitors.filter(v=>v[0]===i).length+native.filter(v=>v[0]===i).length
- if(n*2>m.instanceMatrix.count){scene.remove(m);m.dispose();cards[i]=layer(m.geometry,m.material,n*2+512)}
+ for(let k=0;k<6;k++){
+ const count=nums[k]+native.filter(p=>Math.floor(p[0]/3)===k).length
+ for(const mesh of farParts[k]||[])if(mesh.instanceMatrix.count<count){
+ mesh.instanceMatrix=new T.InstancedBufferAttribute(new Float32Array((count+128)*16),16)
+ }
  }
  dirty=true
  }
  function put(m,x,y,z,a,s){
  dummy.position.set(x,z,-y);dummy.rotation.set(0,a,0,'YXZ');dummy.scale.setScalar(s);dummy.updateMatrix();m.setMatrixAt(m.count++,dummy.matrix)
  }
- const meshes=()=>[...cards,...tops,...bark,...Object.values(models),pin]
+ const meshes=()=>[...layers,...cards,...tops,...bark,...Object.values(models),pin]
+ const frustum=new T.Frustum(),bounds=new T.Sphere(),viewMatrix=new T.Matrix4()
  function update(){
+ cam.updateMatrixWorld()
+ frustum.setFromProjectionMatrix(viewMatrix.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
+
+ const budgets=[16,15,7,7,9,8]
+ // Reserve the highest-detail instances for the closest stems, irrespective of planting date.
+ const nearLimit=[3.5,3.6,7.5,7.5,4.6,8]
+ const ranges=types.map(()=>[])
+ if(gl.isWebGLRenderer&&eye.y<12){
+ for(const arr of [visitors,native]){
+ if((filter===1&&arr===native)||(filter===2&&arr===visitors))continue
+ for(const [id,x,y] of arr){
+ const k=Math.floor(id/3),dist=(x-eye.x)**2+(y+eye.z)**2+Math.max(0,eye.y-heightOf[k])**2
+ if(dist<nearLimit[k]**2)ranges[k].push(dist)
+ }}
+ }
+ const cutoff=ranges.map((r,k)=>r.sort((a,b)=>a-b)[budgets[k]-1]??nearLimit[k]**2)
+
  for(let m of meshes())m.count=0
  for(let arr of [visitors,native]){
  if((filter===1&&arr===native)||(filter===2&&arr===visitors))continue
  for(let [id,x,y,z,a,s] of arr){
  let k=Math.floor(id/3),dx=x-eye.x,dy=y+eye.z,dist=dx*dx+dy*dy
  if(eye.y<7&&dist>1650)continue
- const near=models[k],tree=trees.indexOf(k),m=cards[id],h=heightOf[k]
- if(tree>=0){
- const crown=tops[tree+(id%2)*3]
- if(eye.y>h*s*.68&&crown.material.map&&crown.count<512)put(crown,x,y,z+h*s*(k===5?.79:.74),a,s)
- if(bark[tree].count<768)put(bark[tree],x,y,z,a,s)
- }
- if(k===1&&dist<6&&eye.y<4&&near.count<26){put(near,x,y,z,a,s);continue}
- const face=Math.atan2(-dx,-dy)
- const angle=tree>=0?0:-Math.min(1.24,Math.max(0,(eye.y-1.85)*.08))
- if(tree>=0&&dist<.28&&eye.y<4)continue
- dummy.position.set(x,z,-y)
- dummy.rotation.set(angle,tree<0&&eye.y>7?a:face,0,'YXZ')
- dummy.scale.set(s*(.94+.13*Math.sin(a)),s,s)
- dummy.updateMatrix();m.setMatrixAt(m.count++,dummy.matrix)
- if(tree<0&&eye.y<4&&dist<12&&m.count<m.instanceMatrix.count-256){
- dummy.rotation.y=face+1.27;dummy.scale.multiplyScalar(.86);dummy.updateMatrix();m.setMatrixAt(m.count++,dummy.matrix)
- }
+ if(!gl.isWebGLRenderer)continue
+ const tree=trees.indexOf(k),h=heightOf[k]
+ bounds.center.set(x,z+h*s*.5,-y);bounds.radius=h*s*.95+(tree<0?.6:1)
+ if(!frustum.intersectsSphere(bounds))continue
+ const delta=dist+Math.max(0,eye.y-h)**2
+ const close=delta<=cutoff[k]&&nearbyParts[k][0].count<budgets[k]
+ for(const part of close?nearbyParts[k]:farParts[k])put(part,x,y,z,a,s)
+ if(tree>=0&&close&&delta<19)put(fineParts[tree],x,y,z,a,s)
  }}
  nearby();for(let m of meshes()){m.visible=m.count>0;m.instanceMatrix.needsUpdate=true}
  }
@@ -338,52 +335,46 @@ async function init(){
  let map=new T.CanvasTexture(tex);map.colorSpace=T.SRGBColorSpace
  map.wrapS=map.wrapT=T.MirroredRepeatWrapping;map.repeat.set(5,5)
  let ground=new T.Mesh(new T.PlaneGeometry(400,400),new T.MeshLambertMaterial({map}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground)
-  function taroGeometry(){
- const pos=[],col=[],uv=[]
- function vertex(p,c){pos.push(...p.toArray());col.push(...c.toArray())}
- function tri(a,b,c){for(let p of [a,b,c]){vertex(p.p,p.c);uv.push(...(p.uv||[.54,.2]))}}
- for(let i=0;i<8;i++){
- const angle=i*2.4,axis=new T.Vector3(Math.cos(angle),0,Math.sin(angle)),side=new T.Vector3(-axis.z,0,axis.x)
- const h=.62+.45*(i%3)/2,top=axis.clone().multiplyScalar(.51-.31*h);top.y=h
- const leaf=new T.Color([0x35814a,0x589039,0x287852,0x477c31][i%4])
- const length=.46+.17*(i%3)/2
- function sample(t,q){
- const u=Math.abs(q),width=.265*Math.pow(Math.sin(t*Math.PI),.63)
- const y=.096*Math.sin(t*Math.PI)-(.27-i%3*.09)*t+.043*u*u+.009*u*Math.sin(39*t)
- const p=top.clone().addScaledVector(axis,t*length-.09-width*.78*u*(1-t)).addScaledVector(side,width*q);p.y+=y
- const c=new T.Color(.37+.12*t,.62+.19*t,.50+.12*t)
- return {p,c,uv:[.5+q*.48,1-t]}
- }
- for(let j=0;j<38;j++)for(let a=-8;a<8;a++){
- const p=sample(j/38,a/8),q=sample((j+1)/38,a/8),r=sample((j+1)/38,(a+1)/8),s=sample(j/38,(a+1)/8)
- tri(p,s,q);tri(s,r,q)
- }
- function stem(j,t){
- let p=top.clone().multiplyScalar(t);p.x+=.014*Math.cos(j*.785398);p.z+=.014*Math.sin(j*.785398);p.y+=t*.07
- return {p,c:new T.Color(0xbbe88c).multiplyScalar(.55+t*.6)}
- }
- for(let j=0;j<8;j++){tri(stem(j,0),stem(j,1),stem(j+1,0));tri(stem(j,1),stem(j+1,1),stem(j+1,0))}
- }
- const geo=new T.BufferGeometry()
- geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('color',new T.Float32BufferAttribute(col,3));geo.computeVertexNormals()
- return geo
- }
  if(gl.isWebGLRenderer){
- models[1].geometry=taroGeometry()
- models[1].material=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.65})
- // Smooth the beetle's shell without averaging across distinct markings.
- const shell=beetle.geometry.attributes,groups=new Map()
- for(let i=0;i<shell.position.count;i++){
- const key=[shell.position,shell.color].flatMap(a=>[a.getX(i),a.getY(i),a.getZ(i)]).join(',')
- if(!groups.has(key))groups.set(key,[])
- groups.get(key).push(i)
+ const library=specimens(T),distant=specimens(T,true)
+ function part(g,material,capacity=32){
+ const m=layer(g,material,capacity);m.castShadow=m.receiveShadow=true;layers.push(m);return m
  }
- for(const indices of groups.values()){
- const n=new T.Vector3()
- for(const i of indices)n.add(new T.Vector3().fromBufferAttribute(shell.normal,i))
- n.normalize();for(const i of indices)shell.normal.setXYZ(i,n.x,n.y,n.z)
+ const living=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,emissive:0x191600})
+ const ivory=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,emissive:0x191a10})
+ const taroLeaf=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.57})
+ nearbyParts[0]=[part(library.rice,living)]
+ nearbyParts[1]=[part(library.taro[0],taroLeaf),part(library.taro[1],living)]
+ nearbyParts[4]=[part(library.wild,ivory)]
+ farParts[0]=[part(distant.rice,living,384)]
+ farParts[1]=[part(distant.taro[0],taroLeaf,384),part(distant.taro[1],living,384)]
+ farParts[4]=[part(distant.wild,ivory,384)]
+ barkMat.vertexColors=true;barkMat.side=T.DoubleSide
+ for(const stem of bark){stem.material=barkMat.clone();stem.material.vertexColors=false}
+ trees.forEach((k,i)=>{
+ const [trunk,foliage,twigs]=library.trees[i]
+ const leaves=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true,alphaTest:.32,alphaToCoverage:true,emissive:0x111605})
+ leaves.color.set(0x729e43)
+ leafMaterials.push(leaves)
+ farParts[k]=[part(distant.trees[i][0],barkMat,384),part(distant.trees[i][1],leaves,384)]
+ nearbyParts[k]=[part(trunk,barkMat),part(foliage,leaves)]
+ fineParts.push(part(twigs,living))
+ })
+ scene.remove(beetle)
+ beetle=new T.Group();scene.add(beetle)
+ const spots=document.createElement('canvas');spots.width=512;spots.height=1024
+ const ink=spots.getContext('2d')
+ ink.fillStyle='#fff';ink.fillRect(0,0,512,1024);ink.fillStyle='#07090e';ink.fillRect(0,0,5,1024)
+ for(const [x,y,w,h] of [[0,748,85,81],[295,676,87,60],[160,492,78,62],[321,347,88,72]]){
+ ink.beginPath();ink.ellipse(x,y,w,h,.17,0,Math.PI*2);ink.fill()
  }
- beetle.material.shininess=64
+ const enamel=new T.CanvasTexture(spots);enamel.colorSpace=T.SRGBColorSpace
+ library.ladybird.forEach((g,i)=>{
+ const material=new T.MeshPhysicalMaterial({vertexColors:true,side:T.DoubleSide,roughness:i?.37:.23,clearcoat:i?.2:.9,clearcoatRoughness:.16,map:i?null:enamel})
+ beetle.add(new T.Mesh(g,material))
+ })
+ const glint=new T.DirectionalLight(0xfff3dd,1.15);glint.position.set(4,8,-6);glint.layers.set(1);scene.add(glint)
+ cam.layers.enable(1);beetle.children.forEach(m=>m.layers.enable(1))
  const sky=new T.Mesh(new T.SphereGeometry(190,36,24),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,
  vertexShader:'varying vec3 dir; void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
  fragmentShader:`varying vec3 dir;
@@ -505,28 +496,13 @@ async function init(){
  img.src='./'+file+'.webp'
  }
  const soils=[]
- for(let k=0;k<6;k++){
- texture('botanical'+k,(tex,img)=>{
- for(let j=0;j<3;j++){
- const id=k*3+j,m=cards[id],h=heightOf[k],w=h*[.87,1,1.06,1,.80,.82][k]
- hd[id]=img
- m.material.map.dispose();m.material.map=tex;m.material.alphaTest=.36;m.material.alphaToCoverage=true
- m.material.color.setScalar([.9,1,.78][j]);m.material.needsUpdate=true
- m.geometry.dispose()
- const geo=new T.PlaneGeometry(w,h,10,8),p=geo.attributes.position
- for(let i=0;i<p.count;i++){
- const u=p.getX(i)/w,t=p.getY(i)/h+.5
- p.setZ(i,-w*u*u*t*.54)
+ if(!gl.isWebGLRenderer){
+ for(let k=0;k<6;k++)texture('botanical'+k,(tex,img)=>{for(let j=0;j<3;j++)hd[k*3+j]=img})
+ return
  }
- if(j===1){const uv=geo.attributes.uv;for(let i=0;i<uv.count;i++)uv.setX(i,1-uv.getX(i))}
- m.geometry=geo.translate(0,h/2-.015,0)
- }
- })
- texture('crown'+k,tex=>{tops[k].material.map=tex;tops[k].material.needsUpdate=true})
- }
- if(!gl.isWebGLRenderer)return
- texture('earth2',tex=>{const m=models[1].material;m.map=tex;m.bumpMap=tex;m.bumpScale=.012;m.needsUpdate=true})
- texture('earth3',tex=>{tex.repeat.set(1,3);barkMat.color.setScalar(.68);barkMat.map=tex;barkMat.bumpMap=tex;barkMat.bumpScale=.09;barkMat.needsUpdate=true})
+ leafMaterials.forEach((m,k)=>texture('crown'+k,tex=>{m.color.setScalar(1.12);m.map=tex;m.needsUpdate=true}))
+ texture('earth2',tex=>{const m=nearbyParts[1][0].material;m.map=tex;m.bumpMap=tex;m.bumpScale=.012;m.needsUpdate=true})
+ texture('earth3',tex=>{tex.repeat.set(1,3);barkMat.color.setScalar(.68);barkMat.map=tex;barkMat.bumpMap=tex;barkMat.bumpScale=.09;barkMat.needsUpdate=true;for(const stem of bark){stem.material.map=tex;stem.material.needsUpdate=true}})
  for(let i=0;i<2;i++)texture('earth'+i,tex=>{
  soils[i]=tex
  if(!soils[0]||!soils[1])return
@@ -590,7 +566,7 @@ async function init(){
  scene.fog.density=.039-.029*altitude
  cam.rotation.set(pitch,yaw,0,'YXZ');cam.position.copy(eye)
  if(fly)beetle.visible=!first&&!motion
- if(fly&&!first&&!motion){beetle.position.copy(eye);beetle.rotation.y=yaw;cam.translateZ(cam.aspect<.8?.028:.018);cam.translateY(cam.aspect<.8?.004:.0045)}
+ if(fly&&!first&&!motion){beetle.position.copy(eye);beetle.rotation.set(.25,yaw,0,"YXZ");cam.translateZ(cam.aspect<.8?.025:.017);cam.translateY(cam.aspect<.8?.0036:.0024)}
  if(!fly&&travel&&!matchMedia('(prefers-reduced-motion: reduce)').matches)cam.position.y+=.016*Math.sin(travel*9)
  const high=eye.y>7,sx=high?orbitX:eye.x,z=high?orbitZ:eye.z
  if(gl.isWebGLRenderer&&(Math.abs(sx-shadowX)+Math.abs(z-shadowZ)>3||draw.high!==high)){
