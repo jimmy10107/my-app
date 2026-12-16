@@ -55,7 +55,7 @@ async function init(){
  }
  ctx.globalAlpha=1
  const haze=ctx.createRadialGradient(W*.28,H*.11,0,W*.28,H*.11,W*.55);haze.addColorStop(0,'#ffedb582');haze.addColorStop(1,'#ffe19000');ctx.fillStyle=haze;ctx.fillRect(0,0,W,H)
- if(fly&&!first){ctx.drawImage(bug,W*.5-36,H*.6,72,84)}
+ if(fly&&!first){ctx.drawImage(bug,W*.5-30.6,H*.6+6.3,61.2,71.4)}
  }}
  }
  document.body.append(gl.domElement)
@@ -544,7 +544,7 @@ async function init(){
      }
      const tips=leafTips.get(k),i=tips[Math.floor(Math.random()*tips.length)]
      pos.fromBufferAttribute(attr.position,i).multiplyScalar(s).applyAxisAngle(new T.Vector3(0,1,0),a)
-     pos.add(new T.Vector3(x,z+.0014,-y))
+     pos.add(new T.Vector3(x,z+.0011,-y))
      flex=attr.flex.getX(i)*s*s
    }
    return {pos,flex,p}
@@ -556,6 +556,32 @@ async function init(){
    const phase=x*.78-y*.43-t*1.38
    const sway=Math.sin(phase)*.67+.26*Math.sin(phase*1.86+.63*t)+.12*Math.sin(t*3.8+x*2.3-y*1.9)
    return pos.clone().add(new T.Vector3(sway,0,.25*Math.cos(phase*.84)+.25*sway).multiplyScalar(flex))
+ }
+ // Preview footage only, no media shipped. Zero-based inclusive frame ranges.
+ // Red shell centroids (424x240), repeated samples removed, nine equidistant
+ // samples smoothed [1,2,1]/4 internally. Along-chord progress halfway through
+ // the visible launch and peak perpendicular displacement / chord, both in 2D.
+ // These are shape cues, not world speeds. Cruise and landing remain authored.
+ const launches=[
+   [.46,.132], // Adobe Stock 358491876 415-451
+   [.34,.055], // Adobe Stock 502317346 148-160
+   [.56,.161], // Adobe Stock 356184097 123-141
+   [.39,.069], // Adobe Stock 502317971 166-172
+   [.34,.059], // Adobe Stock 455191724 178-188
+   [.36,.194], // Adobe Stock 520371962 49-83
+   [.42,.057], // Adobe Stock 510776292 230-243
+   [.30,.150], // PIXTA 124318933 176-185
+   [.19,.020]  // Adobe Stock 353668297 93-103
+ ]
+ function hermite(t,a,b,ma,mb){
+   return a+(b-a)*smooth(t)+t*(1-t)*((1-t)*ma-t*mb)
+ }
+ function flightProgress(x,mid){
+   const m=mid*.25
+   if(x<.15)return hermite(x/.15,0,m,0,.117)
+   if(x<.30)return hermite((x-.15)/.15,m,.25,.117,.1875)
+   if(x<.70)return .25+(x-.30)*1.25
+   return hermite(Math.min(1,(x-.70)/.30),.75,1,.375,0)
  }
  function depart(){
    const options=[],range=Math.random()<.18?rand(1.6,3.2):rand(.32,.95)
@@ -575,8 +601,9 @@ async function init(){
    previousPlant=anchor.p
    const delta=anchor.pos.clone().sub(eye),d=delta.length()
    const side=new T.Vector3(-delta.z,0,delta.x).normalize()
-   const bend=rand(.08,.22)*Math.min(1.4,d)*(Math.random()<.5?-1:1)
-   leg={anchor,start:eye.clone(),side,bend,arc:rand(.09,.24),phase:rand(0,6.28),
+   const [mid,drift]=launches[Math.floor(Math.random()*launches.length)]
+   const bend=Math.min(1.4,d)*(Math.random()<.5?-1:1)
+   leg={anchor,start:eye.clone(),side,bend,mid,drift,arc:rand(.09,.24),phase:rand(0,6.28),
      duration:Math.max(3.2,d/rand(.16,.29)+1),elapsed:0}
    rest=0;flightUI()
  }
@@ -584,7 +611,11 @@ async function init(){
    const envelope=Math.sin(Math.PI*u)
    const pos=l.start.clone().lerp(landing(l.anchor,t),u)
    pos.y+=envelope*(l.arc+.024*Math.sin(11*u+l.phase))
-   return pos.addScaledVector(l.side,envelope*l.bend*(1+.52*Math.sin(9*u+l.phase)))
+   // Map observed image-plane curvature to a lateral cue over the first quarter.
+   // Smoothly blend into independent cruising wander without a heading snap.
+   const launch=l.drift*.25*Math.sin(Math.PI*Math.min(1,4*u))**2
+   const wander=.105*envelope*smooth((u-.12)/.35)*(1+.38*Math.sin(9*u+l.phase))
+   return pos.addScaledVector(l.side,l.bend*(launch+wander))
  }
  function roam(dt,t){
    if(!leg)depart()
@@ -601,7 +632,7 @@ async function init(){
      if(Math.abs(turn)>.32){yaw+=Math.sign(turn)*.67*dt;dirty=true;return}
    }
    leg.elapsed+=dt
-   const u=smooth(leg.elapsed/leg.duration)
+   const u=flightProgress(leg.elapsed/leg.duration,leg.mid)
    eye.copy(glide(leg,u,t))
    const ahead=glide(leg,Math.min(1,u+.06),t).sub(glide(leg,Math.max(0,u-.02),t))
    const angle=shortest(yaw,Math.atan2(-ahead.x,-ahead.z))
@@ -839,7 +870,13 @@ async function init(){
  scene.fog.density=.034-.024*altitude
  cam.rotation.set(pitch,yaw,0,'YXZ');cam.position.copy(eye)
  if(fly)beetle.visible=!first&&!motion
- if(fly&&!first&&!motion){beetle.position.copy(eye);beetle.quaternion.copy(cam.quaternion);beetle.rotateX(.63);cam.translateZ(cam.aspect<.8?.025:.017);cam.translateY(cam.aspect<.8?.0036:.0024)}
+ if(fly&&!first&&!motion){beetle.position.copy(eye);beetle.quaternion.copy(cam.quaternion);beetle.rotateX(.63)
+   // Move the chase camera 10% closer. Compensate for perspective so the
+   // projected silhouette is ~85% across both portrait and landscape.
+   const portrait=cam.aspect<.8
+   beetle.scale.setScalar(portrait?.768:.770)
+   cam.translateZ(.9*(portrait?.025:.017));cam.translateY(.9*(portrait?.0036:.0024))
+ }
  if(walk)cam.position.y+=stepOffset
  if(!fly&&travel&&!matchMedia('(prefers-reduced-motion: reduce)').matches)cam.position.y+=.016*Math.sin(travel*9)
  const high=eye.y>7,sx=high?orbitX:eye.x,z=high?orbitZ:eye.z

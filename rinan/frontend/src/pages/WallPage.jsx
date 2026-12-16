@@ -273,7 +273,7 @@ export function WallPage() {
 
   return (
     <div className={'wall unified view-' + view}>
-      <iframe ref={frame} title="日南林間漫遊" src="/forest/index.html?v=glide10" allowFullScreen
+      <iframe ref={frame} title="日南林間漫遊" src="/forest/index.html?v=flight11" allowFullScreen
         onLoad={sendForest} style={{position:'absolute',inset:0,width:'100%',height:'100%',border:0}} />
       <div className="wall__hud">
         <header className="wall__header">
