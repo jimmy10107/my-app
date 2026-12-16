@@ -60,7 +60,7 @@ async function init(){
  document.body.append(gl.domElement)
  const c=gl.domElement
  c.addEventListener('webglcontextlost',()=>window.failForest('3D 畫面已中斷，請重新載入。'))
- gl.setPixelRatio(Math.min(devicePixelRatio,2,Math.sqrt(3400000/(innerWidth*innerHeight))))
+ gl.setPixelRatio(Math.min(Math.max(devicePixelRatio,1.25),2.6,Math.sqrt(4200000/(innerWidth*innerHeight))))
  scene.background=new T.Color(0xc4e3ea);scene.fog=new T.FogExp2(0xe0eaca,.039)
  scene.add(new T.HemisphereLight(0xfffee9,0xb7b892,1.65))
  let sun=new T.DirectionalLight(0xffe2aa,2.15);sun.position.set(-12,19,-6);sun.castShadow=true;scene.add(sun)
@@ -79,7 +79,7 @@ async function init(){
  fs.forEach((f,i)=>{let color=new T.Color('#'+cs[i]);for(let j=2;j<f.length;j++)for(let n of [f[0],f[j-1],f[j]]){let [x,y,z]=vs[n];pos.push(x,z,-y);col.push(color.r,color.g,color.b)}})
  let g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.computeVertexNormals()
  if(name==='瓢蟲'){beetle=new T.Mesh(g,new T.MeshPhongMaterial({vertexColors:true,shininess:45,side:T.DoubleSide}));scene.add(beetle);continue}
- if(!img){for(let [x,y,z,a,s] of ps){const m=new T.Mesh(g,mat);m.position.set(x,z,-y);m.rotation.y=a;m.scale.setScalar(s);scene.add(m);details[name]=m}continue}
+ if(!img){for(let [x,y,z,a,s] of ps){const m=new T.Mesh(g,mat);m.position.set(x+.82,z,-y);m.rotation.y=a;m.scale.setScalar(s);scene.add(m);details[name]=m}continue}
  const k=labels.indexOf(name.slice(0,-1)),id=k*3+Number(name.slice(-1))
  if(vs.length)models[k]=layer(g,mat,128)
  const bytes=Uint8Array.from(atob(img),x=>x.charCodeAt(0)), pixels=new Uint8Array(128*192*4)
@@ -89,6 +89,24 @@ async function init(){
  for(let p of ps)slots.push([id,...p])
  }
 
+ const trees=[2,3,5],tops=[],bark=[],heightOf=[1.16,1.32,7,6,2.85,9]
+ const barkMat=new T.MeshStandardMaterial({color:0x826147,roughness:.93})
+ for(let n=0;n<6;n++){
+ const k=trees[n%3],w=[6.55,6,4.5][n%3]
+ const geo=new T.PlaneGeometry(w,w,14,14),p=geo.attributes.position
+ for(let i=0;i<p.count;i++){
+ const x=p.getX(i),y=p.getY(i)
+ p.setZ(i,w*(.24-.78*(x*x+y*y)/(w*w))+.09*Math.sin(x*3.7+y*2))
+ }
+ geo.rotateX(-Math.PI/2)
+ const top=layer(geo,new T.MeshBasicMaterial({side:T.DoubleSide,alphaTest:.34,alphaToCoverage:true}),512)
+ top.castShadow=true;tops.push(top)
+ if(n<3){
+ const h=heightOf[k]*.56
+ const stem=layer(new T.CylinderGeometry(.072,.155,h,14).translate(0,h/2,0),barkMat,768)
+ stem.castShadow=stem.receiveShadow=true;bark.push(stem)
+ }
+ }
  const pin=layer(new T.SphereGeometry(.048,6,4),new T.MeshBasicMaterial({color:0xffbd38}),512)
  // Keep one stable, mixed landscape slot per approved planting.
  const pools=Array.from({length:6},()=>[])
@@ -131,24 +149,38 @@ async function init(){
  })
  for(let [i,m] of cards.entries()){
  let n=visitors.filter(v=>v[0]===i).length+native.filter(v=>v[0]===i).length
- if(n>m.instanceMatrix.count){scene.remove(m);m.dispose();cards[i]=layer(m.geometry,m.material,n+128)}
+ if(n*2>m.instanceMatrix.count){scene.remove(m);m.dispose();cards[i]=layer(m.geometry,m.material,n*2+512)}
  }
  dirty=true
  }
  function put(m,x,y,z,a,s){
- dummy.position.set(x,z,-y);dummy.rotation.set(eye.y>7&&m.material.map?-.58:0,a,0,'YXZ');dummy.scale.setScalar(s);dummy.updateMatrix();m.setMatrixAt(m.count++,dummy.matrix)
+ dummy.position.set(x,z,-y);dummy.rotation.set(0,a,0,'YXZ');dummy.scale.setScalar(s);dummy.updateMatrix();m.setMatrixAt(m.count++,dummy.matrix)
  }
- const meshes=()=>[...cards,...Object.values(models),pin]
+ const meshes=()=>[...cards,...tops,...bark,...Object.values(models),pin]
  function update(){
  for(let m of meshes())m.count=0
  for(let arr of [visitors,native]){
  if((filter===1&&arr===native)||(filter===2&&arr===visitors))continue
  for(let [id,x,y,z,a,s] of arr){
  let k=Math.floor(id/3),dx=x-eye.x,dy=y+eye.z,dist=dx*dx+dy*dy
- if(eye.y<7&&dist>2200)continue
- let near=models[k],detail=(eye.y>7?!lightAerial:dist<[4,6,20,19,6,24][k])&&near.count<128
- put(detail?near:cards[id],x,y,z,detail?a:yaw,s)
- 
+ if(eye.y<7&&dist>1650)continue
+ const near=models[k],tree=trees.indexOf(k),m=cards[id],h=heightOf[k]
+ if(tree>=0){
+ const crown=tops[tree+(id%2)*3]
+ if(eye.y>h*s*.68&&crown.material.map&&crown.count<512)put(crown,x,y,z+h*s*(k===5?.79:.74),a,s)
+ if(bark[tree].count<768)put(bark[tree],x,y,z,a,s)
+ }
+ if(k===1&&dist<6&&eye.y<4&&near.count<26){put(near,x,y,z,a,s);continue}
+ const face=Math.atan2(-dx,-dy)
+ const angle=tree>=0?0:-Math.min(1.24,Math.max(0,(eye.y-1.85)*.08))
+ if(tree>=0&&dist<.28&&eye.y<4)continue
+ dummy.position.set(x,z,-y)
+ dummy.rotation.set(angle,tree<0&&eye.y>7?a:face,0,'YXZ')
+ dummy.scale.set(s*(.94+.13*Math.sin(a)),s,s)
+ dummy.updateMatrix();m.setMatrixAt(m.count++,dummy.matrix)
+ if(tree<0&&eye.y<4&&dist<12&&m.count<m.instanceMatrix.count-256){
+ dummy.rotation.y=face+1.27;dummy.scale.multiplyScalar(.86);dummy.updateMatrix();m.setMatrixAt(m.count++,dummy.matrix)
+ }
  }}
  nearby();for(let m of meshes()){m.visible=m.count>0;m.instanceMatrix.needsUpdate=true}
  }
@@ -307,9 +339,9 @@ async function init(){
  map.wrapS=map.wrapT=T.MirroredRepeatWrapping;map.repeat.set(5,5)
  let ground=new T.Mesh(new T.PlaneGeometry(400,400),new T.MeshLambertMaterial({map}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground)
   function taroGeometry(){
- const pos=[],col=[]
+ const pos=[],col=[],uv=[]
  function vertex(p,c){pos.push(...p.toArray());col.push(...c.toArray())}
- function tri(a,b,c){for(let p of [a,b,c])vertex(p.p,p.c)}
+ function tri(a,b,c){for(let p of [a,b,c]){vertex(p.p,p.c);uv.push(...(p.uv||[.54,.2]))}}
  for(let i=0;i<8;i++){
  const angle=i*2.4,axis=new T.Vector3(Math.cos(angle),0,Math.sin(angle)),side=new T.Vector3(-axis.z,0,axis.x)
  const h=.62+.45*(i%3)/2,top=axis.clone().multiplyScalar(.51-.31*h);top.y=h
@@ -319,10 +351,8 @@ async function init(){
  const u=Math.abs(q),width=.265*Math.pow(Math.sin(t*Math.PI),.63)
  const y=.096*Math.sin(t*Math.PI)-(.27-i%3*.09)*t+.043*u*u+.009*u*Math.sin(39*t)
  const p=top.clone().addScaledVector(axis,t*length-.09-width*.78*u*(1-t)).addScaledVector(side,width*q);p.y+=y
- const vein=Math.abs(Math.sin((t-u*.14)*Math.PI*8))
- let c=leaf.clone().multiplyScalar(.78+.38*t+.16*Math.cos(44*t-u*5)+.18*u)
- if(!q||vein<.085)c.lerp(new T.Color(0xc0d76a),q?.28:.67)
- return {p,c}
+ const c=new T.Color(.37+.12*t,.62+.19*t,.50+.12*t)
+ return {p,c,uv:[.5+q*.48,1-t]}
  }
  for(let j=0;j<38;j++)for(let a=-8;a<8;a++){
  const p=sample(j/38,a/8),q=sample((j+1)/38,a/8),r=sample((j+1)/38,(a+1)/8),s=sample(j/38,(a+1)/8)
@@ -330,16 +360,30 @@ async function init(){
  }
  function stem(j,t){
  let p=top.clone().multiplyScalar(t);p.x+=.014*Math.cos(j*.785398);p.z+=.014*Math.sin(j*.785398);p.y+=t*.07
- return {p,c:new T.Color(0x76a64b).multiplyScalar(.55+t*.6)}
+ return {p,c:new T.Color(0xbbe88c).multiplyScalar(.55+t*.6)}
  }
  for(let j=0;j<8;j++){tri(stem(j,0),stem(j,1),stem(j+1,0));tri(stem(j,1),stem(j+1,1),stem(j+1,0))}
  }
  const geo=new T.BufferGeometry()
- geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('color',new T.Float32BufferAttribute(col,3));geo.computeVertexNormals()
+ geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('color',new T.Float32BufferAttribute(col,3));geo.computeVertexNormals()
  return geo
  }
  if(gl.isWebGLRenderer){
  models[1].geometry=taroGeometry()
+ models[1].material=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.65})
+ // Smooth the beetle's shell without averaging across distinct markings.
+ const shell=beetle.geometry.attributes,groups=new Map()
+ for(let i=0;i<shell.position.count;i++){
+ const key=[shell.position,shell.color].flatMap(a=>[a.getX(i),a.getY(i),a.getZ(i)]).join(',')
+ if(!groups.has(key))groups.set(key,[])
+ groups.get(key).push(i)
+ }
+ for(const indices of groups.values()){
+ const n=new T.Vector3()
+ for(const i of indices)n.add(new T.Vector3().fromBufferAttribute(shell.normal,i))
+ n.normalize();for(const i of indices)shell.normal.setXYZ(i,n.x,n.y,n.z)
+ }
+ beetle.material.shininess=64
  const sky=new T.Mesh(new T.SphereGeometry(190,36,24),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,
  vertexShader:'varying vec3 dir; void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
  fragmentShader:`varying vec3 dir;
@@ -353,7 +397,7 @@ async function init(){
  for(let i=0;i<17500;i++){
  const x=(Math.random()-.5)*35,z=Math.random()*42-27
  if(Math.abs(x)<.59+Math.random()*.32)continue
- const h=.05+Math.random()*.19,w=.012+Math.random()*.021
+ const h=.03+Math.random()*.11,w=.003+Math.random()*.007
  grass.push(x-w,0,z,x+w,.002,z,x+.068,h,z+.02)
  tints.push(.023,.06,.013,.08,.13,.02,.33,.48,.068)
  }
@@ -452,19 +496,62 @@ async function init(){
  }
  const hd=[]
  function loadDetails(){
- for(let id of [0,3,6,9,12,15,1,4,7,10,13,16,2,5,8,11,14,17]){
+ const texture=(file,done)=>{
  const img=new Image();img.decoding='async'
- img.onload=()=>{hd[id]=img;shadowX=999;const tex=new T.Texture(img);tex.colorSpace=T.SRGBColorSpace;tex.needsUpdate=true;tex.anisotropy=4
- const m=cards[id].material;m.map.dispose();m.map=tex;m.alphaTest=.29;m.needsUpdate=true;if(!overview||motion)dirty=true}
- img.src='./flora'+id+'.webp'
+ img.onload=()=>{
+ const tex=new T.Texture(img);tex.colorSpace=T.SRGBColorSpace;tex.needsUpdate=true;tex.anisotropy=4
+ tex.wrapS=tex.wrapT=T.MirroredRepeatWrapping
+ done(tex,img);shadowX=999;dirty=true}
+ img.src='./'+file+'.webp'
  }
+ const soils=[]
+ for(let k=0;k<6;k++){
+ texture('botanical'+k,(tex,img)=>{
+ for(let j=0;j<3;j++){
+ const id=k*3+j,m=cards[id],h=heightOf[k],w=h*[.87,1,1.06,1,.80,.82][k]
+ hd[id]=img
+ m.material.map.dispose();m.material.map=tex;m.material.alphaTest=.36;m.material.alphaToCoverage=true
+ m.material.color.setScalar([.9,1,.78][j]);m.material.needsUpdate=true
+ m.geometry.dispose()
+ const geo=new T.PlaneGeometry(w,h,10,8),p=geo.attributes.position
+ for(let i=0;i<p.count;i++){
+ const u=p.getX(i)/w,t=p.getY(i)/h+.5
+ p.setZ(i,-w*u*u*t*.54)
+ }
+ if(j===1){const uv=geo.attributes.uv;for(let i=0;i<uv.count;i++)uv.setX(i,1-uv.getX(i))}
+ m.geometry=geo.translate(0,h/2-.015,0)
+ }
+ })
+ texture('crown'+k,tex=>{tops[k].material.map=tex;tops[k].material.needsUpdate=true})
+ }
+ if(!gl.isWebGLRenderer)return
+ texture('earth2',tex=>{const m=models[1].material;m.map=tex;m.bumpMap=tex;m.bumpScale=.012;m.needsUpdate=true})
+ texture('earth3',tex=>{tex.repeat.set(1,3);barkMat.color.setScalar(.68);barkMat.map=tex;barkMat.bumpMap=tex;barkMat.bumpScale=.09;barkMat.needsUpdate=true})
+ for(let i=0;i<2;i++)texture('earth'+i,tex=>{
+ soils[i]=tex
+ if(!soils[0]||!soils[1])return
+ ground.material=new T.MeshStandardMaterial({map:soils[0],roughness:.94})
+ ground.material.onBeforeCompile=sh=>{
+ sh.uniforms.dirt={value:soils[1]}
+ sh.fragmentShader='uniform sampler2D dirt;\n'+sh.fragmentShader.replace('#include <map_fragment>',`
+ vec2 world=(vMapUv-.5)*400.;
+ vec2 tile=world/2.35;
+ vec3 meadow=texture2D(map,tile).rgb;
+ vec3 gravel=texture2D(dirt,tile*.92).rgb;
+ float shrub=texture2D(map,tile*.15).g;
+ float edge=abs(world.x+.05*sin(world.y*1.8))+.46*shrub+.17*meadow.g;
+ float blend=smoothstep(.61,.91,edge);
+ diffuseColor.rgb*=mix(gravel*vec3(.86,.87,.82),meadow*vec3(.72,.68,.60),blend)*(.72+.68*shrub);
+ `)
+ }
+ })
  }
  let slowFrames=0,lightAerial=false,last=performance.now(),shadowX=999,shadowZ=999
  function draw(t){
  // Only count continuously rendered frames, not a tab waking from sleep.
- if(!lightAerial&&overview&&guests?.length&&!paused&&!document.hidden&&t>=haltUntil){
+ if(!lightAerial&&guests?.length&&!paused&&!document.hidden&&t>=haltUntil){
    slowFrames=t-last>72?slowFrames+1:0
-   if(slowFrames>=5){lightAerial=true;shadowX=999;gl.setPixelRatio(1);dirty=true}
+   if(slowFrames>=5){lightAerial=true;shadowX=999;gl.setPixelRatio(Math.min(1.6,devicePixelRatio,Math.sqrt(1600000/(innerWidth*innerHeight))));dirty=true}
  }
  let dt=Math.min(.08,(t-last)/1000);last=t
  if(!motion&&projection&&!lastFocus&&guests?.length&&!document.hidden&&t>=nextSlide&&t>=haltUntil&&!drag)cycleProjection(t)
