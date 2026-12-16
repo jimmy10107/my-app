@@ -125,6 +125,7 @@ async function init(){
  $('stats').textContent='遊客植栽 '+total+' · 原生生態 '+native.length.toLocaleString('en-US')
  $('status').textContent=status
  if(lastCounts===nums.join())return
+ if(roaming)autoFlight(true)
  lastCounts=nums.join();visitors.length=0;shadowX=999
  nums.forEach((n,k)=>{
  for(let i=0;i<n;i++){
@@ -502,9 +503,123 @@ async function init(){
  }
  let selected=null,first=false; $('pov').onclick=()=>{first=!first;beetle.visible=!first;$('pov').textContent=first?'跟隨瓢蟲':'第一人稱';dirty=true};let keys={},fly=false,yaw=0,pitch=0,dirty=true,drag,travel=0,vel=0
  let eye=new T.Vector3(),forward=new T.Vector3(),right=new T.Vector3()
+ // Local search flights interspersed with relocations. Times and speeds are tuned for viewing.
+ let roaming=false,leg=null,rest=0,previousPlant=null,flights=0
+ const roamButton=$('roam'),skip=$('takeoff')
+ const rand=(a,b)=>a+(b-a)*Math.random()
+ function flightUI(){
+   roamButton.hidden=!fly
+   roamButton.textContent=roaming?'手動控制':'自由飛行'
+   skip.hidden=!(fly&&roaming&&rest>0&&leg)
+   if(!skip.hidden){
+     const label='立即起飛 '+Math.ceil(rest)+' 秒'
+     if(skip.textContent!==label)skip.textContent=label
+   }
+ }
+ function autoFlight(enabled){
+   roaming=enabled;leg=null;rest=0;travel=0;dirty=true
+   flightUI()
+ }
+ roamButton.onclick=()=>{if(!roaming)releaseFocus();autoFlight(!roaming)}
+ skip.onclick=()=>{rest=0;flightUI()}
+ reduced.addEventListener('change',()=>{if(reduced.matches)autoFlight(false)})
+ // Use upper blade centres and taro midribs from the near-detail meshes.
+ const leafTips=new Map()
+ function perch(p){
+   const [id,x,y,z,a,s]=p,k=Math.floor(id/3)
+   const attr=nearbyParts[k]?.[0].geometry.attributes
+   let pos=new T.Vector3(x,z+heightOf[k]*s*.76,-y),flex=0
+   if(attr){
+     if(!leafTips.has(k)){
+       const ids=[]
+       for(let i=0;i<(k===1?9:k===0?63:83);i++){
+         let best=-1
+         for(let j=k===1?6:5;j<=(k===1?13:8);j++){
+           const index=k===1?375*i+j*15+7:33*i+j*3+1
+           if(best<0||attr.position.getY(index)>attr.position.getY(best))best=index
+         }
+         ids.push(best)
+       }
+       leafTips.set(k,ids.sort((a,b)=>attr.position.getY(b)-attr.position.getY(a)).slice(0,k===1?2:5))
+     }
+     const tips=leafTips.get(k),i=tips[Math.floor(Math.random()*tips.length)]
+     pos.fromBufferAttribute(attr.position,i).multiplyScalar(s).applyAxisAngle(new T.Vector3(0,1,0),a)
+     pos.add(new T.Vector3(x,z+.0014,-y))
+     flex=attr.flex.getX(i)*s*s
+   }
+   return {pos,flex,p}
+ }
+ // Match the same gust and instance scale as the vertex shader, even during long rests.
+ function landing(anchor,t){
+   const {pos,flex,p:[,x,y]}=anchor
+   if(!flex||!force.value)return pos
+   const phase=x*.78-y*.43-t*1.38
+   const sway=Math.sin(phase)*.67+.26*Math.sin(phase*1.86+.63*t)+.12*Math.sin(t*3.8+x*2.3-y*1.9)
+   return pos.clone().add(new T.Vector3(sway,0,.25*Math.cos(phase*.84)+.25*sway).multiplyScalar(flex))
+ }
+ function depart(){
+   const options=[],range=Math.random()<.18?rand(1.6,3.2):rand(.32,.95)
+   for(const group of [visitors,native]){
+     if(filter===1&&group===native||filter===2&&group===visitors)continue
+     for(const p of group){
+       const [id,x,y]=p,k=Math.floor(id/3)
+       if(trees.includes(k))continue
+       const d=Math.hypot(x-eye.x,y+eye.z,.68*(heightOf[k]*p[5]*.76-eye.y))
+       const turn=shortest(yaw,Math.atan2(eye.x-x,eye.z+y))
+       const cost=Math.abs(d-range)+.32*Math.abs(turn)+rand(0,.95)+(previousPlant===p?5:0)
+       options.push({p,cost})
+     }
+   }
+   if(!options.length){autoFlight(false);return}
+   const anchor=perch(options.sort((a,b)=>a.cost-b.cost)[0].p)
+   previousPlant=anchor.p
+   const delta=anchor.pos.clone().sub(eye),d=delta.length()
+   const side=new T.Vector3(-delta.z,0,delta.x).normalize()
+   const bend=rand(.08,.22)*Math.min(1.4,d)*(Math.random()<.5?-1:1)
+   leg={anchor,start:eye.clone(),side,bend,arc:rand(.09,.24),phase:rand(0,6.28),
+     duration:Math.max(3.2,d/rand(.16,.29)+1),elapsed:0}
+   rest=0;flightUI()
+ }
+ function glide(l,u,t){
+   const envelope=Math.sin(Math.PI*u)
+   const pos=l.start.clone().lerp(landing(l.anchor,t),u)
+   pos.y+=envelope*(l.arc+.024*Math.sin(11*u+l.phase))
+   return pos.addScaledVector(l.side,envelope*l.bend*(1+.52*Math.sin(9*u+l.phase)))
+ }
+ function roam(dt,t){
+   if(!leg)depart()
+   if(!leg)return
+   if(rest>0){
+     eye.copy(landing(leg.anchor,t));rest=Math.max(0,rest-dt);dirty=true;flightUI()
+     if(!rest)depart()
+     return
+   }
+   if(leg.elapsed>=leg.duration){depart();return}
+   if(leg.elapsed===0){
+     const direction=glide(leg,.04,t).sub(leg.start)
+     const turn=shortest(yaw,Math.atan2(-direction.x,-direction.z))
+     if(Math.abs(turn)>.32){yaw+=Math.sign(turn)*.67*dt;dirty=true;return}
+   }
+   leg.elapsed+=dt
+   const u=smooth(leg.elapsed/leg.duration)
+   eye.copy(glide(leg,u,t))
+   const ahead=glide(leg,Math.min(1,u+.06),t).sub(glide(leg,Math.max(0,u-.02),t))
+   const angle=shortest(yaw,Math.atan2(-ahead.x,-ahead.z))
+   yaw+=T.MathUtils.clamp(angle*.98,-.68,.68)*dt
+   const targetPitch=T.MathUtils.lerp(T.MathUtils.clamp(.42*Math.atan2(ahead.y,Math.hypot(ahead.x,ahead.z))-.13,-.58,.28),-.63,smooth((u-.71)/.29))
+   pitch+=T.MathUtils.clamp((targetPitch-pitch)*2,-.51,.51)*dt
+   dirty=true
+   if(u>=1){
+     flights++
+     const long=flights>=3&&(Math.random()<.28||flights>=7)
+     rest=long?rand(60,120):rand(2.8,7.5)
+     if(long)flights=0
+     flightUI()
+   }
+ }
  function mode(on){
- fly=on;$('pov').hidden=!on;beetle.visible=on&&!first;$('lift').hidden=!on;$('human').classList.toggle('on',!on);$('bug').classList.toggle('on',on)
- $('hint').textContent=on?'拖曳轉向 · 持續前進加速 · E 升 Q 降':'拖曳看四周 · 搖桿或方向鍵移動'
+ fly=on;autoFlight(on&&!reduced.matches&&!selected);$('pov').hidden=!on;beetle.visible=on&&!first;$('lift').hidden=!on;$('human').classList.toggle('on',!on);$('bug').classList.toggle('on',on)
+ $('hint').textContent=on?'拖曳轉向 · 搖桿切換手動 · E 升 Q 降':'拖曳看四周 · 搖桿或方向鍵移動'
  cam.near=on?.00045:.025;cam.fov=on?74:64;cam.updateProjectionMatrix();dirty=true;vel=0
  }
  function home(on){selected=null;mode(on);eye.set(...(on?[0,.963,-.167]:[0,1.56,5.2]));pitch=on?(first?.09:-.62):-.07;yaw=0;$('place').textContent=on?'葉脈上的瓢蟲':'日南林間漫遊'}
@@ -513,7 +628,7 @@ async function init(){
  $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
  if(!document.fullscreenEnabled)$('full').hidden=true
  $('jump').onchange=e=>{
- let n=e.target.selectedIndex;if(!n)return;releaseFocus()
+ let n=e.target.selectedIndex;if(!n)return;releaseFocus();autoFlight(false)
  let [x,y,h,a]=[[],[-1.27,-4,.82,.67],[1.05,-3,.67,-.82],[0,9.6,3.9,1.11],[0,10,2.65,-.98],[-.9,5,1.9,.64],[0,13,4,-.64]][n]
  eye.set(x,fly?h:1.56,-y);yaw=a;pitch=n<3?fly?-.12:-.45:n===5?.07:fly?.26:.64;dirty=true;$('place').textContent=e.target.value;e.target.selectedIndex=0;e.target.blur()
  }
@@ -560,7 +675,7 @@ async function init(){
    const dx=e.clientX-drag.x,dy=e.clientY-drag.y
    if(!drag.moved&&Math.hypot(dx,dy)<drag.threshold)return
    if(!drag.moved&&drag.plant&&e.type==='pointermove'&&e.buttons&&e.isTrusted&&c.setPointerCapture)c.setPointerCapture(e.pointerId)
-   drag.moved=true;drag.x=e.clientX;drag.y=e.clientY;pauseForInput()
+   if(fly&&roaming)autoFlight(false);drag.moved=true;drag.x=e.clientX;drag.y=e.clientY;pauseForInput()
    if(!projection)releaseFocus()
    if(overview)pan(dx,dy)
    else{yaw-=dx*.005;pitch=T.MathUtils.clamp(pitch-dy*.005,-1.5,1.5);dirty=true}
@@ -666,7 +781,7 @@ async function init(){
    slowFrames=t-last>72?slowFrames+1:0
    if(slowFrames>=5){lightAerial=true;shadowX=999;gl.setPixelRatio(Math.min(1.6,devicePixelRatio,Math.sqrt(1600000/(innerWidth*innerHeight))));dirty=true}
  }
- let dt=Math.min(.08,(t-last)/1000);last=t
+ const elapsed=Math.max(0,(t-last)/1000);let dt=Math.min(.08,elapsed);last=t
  if(projection&&guests?.length&&!document.hidden){
    if(walk)advanceWalk(t)
    else if(t>=nextSlide){
@@ -702,8 +817,8 @@ async function init(){
  }
  document.body.classList.toggle('flying',!!motion)
   const norm=Math.max(1,Math.hypot(a,b));a/=norm;b/=norm
- if(a||b||up){releaseFocus();
- travel+=dt;vel=fly?Math.min(2.2,.025*Math.exp(2.3*travel)):1.85
+ if(a||b||up){if(roaming)autoFlight(false);releaseFocus();
+ travel+=dt;vel=fly?(.035+.285*smooth(travel/1.55))/Math.max(1,Math.hypot(a,b,up)):1.85
  forward.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw))
  eye.addScaledVector(forward,a*dt*vel).addScaledVector(right,b*dt*vel);eye.y+=up*vel*dt
  eye.clamp(new T.Vector3(-23,.012,-34),new T.Vector3(23,12,15));dirty=true
@@ -715,6 +830,9 @@ async function init(){
   force.value=1
   lastBreeze=t
  }else if(reduced.matches&&force.value){force.value=0;dirty=true}
+ if(roaming&&fly&&!overview&&!projection&&!motion&&!document.hidden&&guests?.length){
+   roam(rest>0?Math.min(1,elapsed):Math.min(.18,elapsed),breeze.value)
+ }
  if(windFrame&&!dirty)gl.render(scene,cam)
  if(dirty){
  const altitude=T.MathUtils.clamp((eye.y-3)/21,0,1)
@@ -736,7 +854,7 @@ async function init(){
  requestAnimationFrame(draw)
  }
  aerial(true);overviewPose(null);apply(types.map(()=>0),'等待植生牆同步…');$('stats').textContent='讀取公開植栽中…'
- $('filter').onclick=()=>{releaseFocus();filter=(filter+1)%3;shadowX=999;$('filter').textContent=['全部植栽','只看遊客植栽','只看原生生態'][filter];dirty=true}
+ $('filter').onclick=()=>{releaseFocus();if(roaming)autoFlight(true);filter=(filter+1)%3;shadowX=999;$('filter').textContent=['全部植栽','只看遊客植栽','只看原生生態'][filter];dirty=true}
 
 
  window.addEventListener('message',receive)
