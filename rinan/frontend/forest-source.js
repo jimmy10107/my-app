@@ -197,9 +197,9 @@ async function init(){
  let guests=null,byType=[]
  let view='',overview=false,motion=null,release=false
  const dots=$('points'),reduced=matchMedia('(prefers-reduced-motion: reduce)')
- let orbitAngle=0,haltUntil=0,paused=reduced.matches,orbitX=0,orbitZ=-6,orbitHeight=34
+ let orbitAngle=0,haltUntil=0,paused=reduced.matches,orbitX=0,orbitZ=-6,orbitHeight=34,tiltOffset=0
  function placeOrbit(){
-   yaw=orbitAngle;pitch=cam.aspect<.8?-1.07:-.94
+   yaw=orbitAngle;pitch=T.MathUtils.clamp((cam.aspect<.8?-1.07:-.94)+tiltOffset,-1.47,-.63)
    const radius=(orbitHeight-1.5)/Math.tan(-pitch)
    eye.set(orbitX+Math.sin(yaw)*radius,orbitHeight,orbitZ+Math.cos(yaw)*radius)
    dirty=true
@@ -246,7 +246,7 @@ async function init(){
  function overviewPose(g){
    mode(false)
    const spot=g&&visitors.filter(v=>Math.floor(v[0]/3)===g.k)[g.index]
-   orbitHeight=cam.aspect<.8?34:25
+   tiltOffset=0;orbitHeight=cam.aspect<.8?34:25
    orbitX=spot?spot[1]:0;orbitZ=spot?-spot[2]:-6
    selected=g?.id||null;placeOrbit()
  }
@@ -272,7 +272,7 @@ async function init(){
  if(overview&&projection)nextSlide=performance.now()+11000
  haltUntil=0
  motion=null;keys={};dxJoy=dyJoy=0
- if(changed){filter=0;$('filter').textContent='全部植栽';shadowX=999}
+ if(changed){drag=null;filter=0;$('filter').textContent='全部植栽';shadowX=999}
  if(overview){if(changed||g||projection)overviewPose(g);else selected=null}
  else if(g){
  focusRecord(g)
@@ -308,7 +308,8 @@ async function init(){
  const dot=existing.get(g.id)||document.createElement('button');existing.delete(g.id)
  dot.title=g.name+' 種下的'+labels[g.k];dot.setAttribute('aria-label',dot.title);dot.dataset.id=g.id
  dot.style.left=u+'px';dot.style.top=v+'px';dot.className=g.id===selected?'chosen':''
- dot.onpointerdown=dot.onfocus=pauseForInput;dot.onclick=()=>parent.postMessage({type:'forest-track',id:g.id},location.origin)
+ dot.onfocus=pauseForInput
+ dot.onclick=e=>{if(e.detail===0)selectPoint(g.id)}
  if(arrival?.id===g.id&&!dot.getAnimations().length&&performance.now()-arrival.t<1400){
  dot.animate([{transform:'translate('+(.15*innerWidth-u)+'px,'+(.86*innerHeight-v)+'px) scale(2)'},{transform:'translate(0,0)'}],{duration:1400,delay:arrival.t-performance.now(),easing:'ease-out'})
  }
@@ -454,7 +455,7 @@ async function init(){
  let [x,y,h,a]=[[],[-1.27,-4,.82,.67],[1.05,-3,.67,-.82],[0,9.6,3.9,1.11],[0,10,2.65,-.98],[-.9,5,1.9,.64],[0,13,4,-.64]][n]
  eye.set(x,fly?h:1.56,-y);yaw=a;pitch=n<3?fly?-.12:-.45:n===5?.07:fly?.26:.64;dirty=true;$('place').textContent=e.target.value;e.target.selectedIndex=0;e.target.blur()
  }
- function size(){gl.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();if(overview){motion=null;overviewPose(guests?.find(g=>g.id===selected))}dirty=true}
+ function size(){gl.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();if(overview&&!motion)placeOrbit();dirty=true}
  function aerialZoom(factor){
    if(!overview||motion)return
    orbitHeight=T.MathUtils.clamp(orbitHeight*factor,13,65);pauseForInput();placeOrbit()
@@ -463,22 +464,50 @@ async function init(){
  $('lower').onclick=()=>aerialZoom(1/1.28)
  c.onwheel=e=>{if(overview){e.preventDefault();aerialZoom(Math.exp(Math.sign(e.deltaY)*.09))}}
  window.onresize=size;size();home(false)
- c.onpointerdown=e=>{pauseForInput();drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)}
- c.onlostpointercapture=()=>drag=null
- c.onpointermove=e=>{
- if(!drag||motion||projection&&!overview)return
- const dx=e.clientX-drag[0],dy=e.clientY-drag[1]
- drag=[e.clientX,e.clientY];pauseForInput()
- if(!projection)releaseFocus()
- if(overview){
-   const u=dx*orbitHeight*1.4/innerHeight,v=dy*orbitHeight*1.7/innerHeight
-   orbitX=T.MathUtils.clamp(orbitX-u*Math.cos(yaw)+v*Math.sin(yaw),-28,28)
-   orbitZ=T.MathUtils.clamp(orbitZ+u*Math.sin(yaw)-v*Math.cos(yaw),-32,22)
-   placeOrbit()
- }else{yaw-=dx*.005;pitch=T.MathUtils.clamp(pitch-dy*.005,-1.5,1.5);dirty=true}
+ // Capture on the canvas, even if a moving marker disappears during the gesture.
+ function selectPoint(id){
+   if(guests?.some(g=>g.id===id))parent.postMessage({type:'forest-track',id},location.origin)
  }
+ function startDrag(e){
+   if(drag||motion||e.button!==0||projection&&!overview)return
+   pauseForInput()
+   drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,plant:e.target.closest('#points button')?.dataset.id}
+   c.setPointerCapture(e.pointerId)
+ }
+ c.onpointerdown=startDrag
+ dots.onpointerdown=startDrag
+ function pan(dx,dy){
+   // Pan in the camera's own horizontal/forward axes at every orbit heading.
+   const scale=2*(orbitHeight-1.5)*Math.tan(cam.fov*Math.PI/360)/innerHeight
+   const right=dx*scale/Math.sin(-pitch),forward=dy*scale/Math.sin(-pitch)**2
+   orbitX=T.MathUtils.clamp(orbitX-right*Math.cos(yaw)+forward*Math.sin(yaw),-30,30)
+   orbitZ=T.MathUtils.clamp(orbitZ+right*Math.sin(yaw)-forward*Math.cos(yaw),-34,24)
+   // A vertical drag also pitches the drone instead of locking it to one angle.
+   const base=cam.aspect<.8?-1.07:-.94
+   tiltOffset=T.MathUtils.clamp(tiltOffset-dy*.95/innerHeight,-1.47-base,-.63-base)
+   placeOrbit()
+ }
+ function moveDrag(e){
+   if(!drag||drag.id!==e.pointerId||motion||projection&&!overview)return
+   const dx=e.clientX-drag.x,dy=e.clientY-drag.y
+   if(!drag.moved&&Math.hypot(dx,dy)<6)return
+   drag.moved=true;drag.x=e.clientX;drag.y=e.clientY;pauseForInput()
+   if(!projection)releaseFocus()
+   if(overview)pan(dx,dy)
+   else{yaw-=dx*.005;pitch=T.MathUtils.clamp(pitch-dy*.005,-1.5,1.5);dirty=true}
+ }
+ c.onpointermove=moveDrag
+ c.onpointerup=e=>{
+   if(!drag||drag.id!==e.pointerId)return
+   moveDrag(e)
+   const tap=drag.plant&&!drag.moved&&overview&&!motion
+   const id=drag.plant
+   drag=null;pauseForInput()
+   if(tap)selectPoint(id)
+ }
+ c.onlostpointercapture=c.onpointercancel=e=>{if(drag?.id===e.pointerId)drag=null}
   let key=e=>({ArrowUp:'w',ArrowLeft:'a',ArrowDown:'s',ArrowRight:'d'}[e.key]||e.key.toLowerCase())
- window.onkeydown=e=>{if(!$('garden').open&&e.target.tagName!=='SELECT')keys[key(e)]=1};window.onkeyup=e=>keys[key(e)]=0;window.onblur=()=>keys={}
+ window.onkeydown=e=>{if(!$('garden').open&&e.target.tagName!=='SELECT')keys[key(e)]=1};window.onkeyup=e=>keys[key(e)]=0;window.onblur=()=>{keys={};drag=null}
  document.querySelectorAll('[data-k]').forEach(b=>{b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys[b.dataset.k]=1};b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>keys[b.dataset.k]=0})
   let follow=null
  const point=new T.Vector3(),joy=$('joy'),stick=$('stick')
@@ -572,6 +601,7 @@ async function init(){
  draw.orbitTime=t
   let a=(keys.w||0)-(keys.s||0),b=(keys.d||0)-(keys.a||0),up=fly?((keys.e||0)-(keys.q||0)):0
  a+=dyJoy;b+=dxJoy
+ if(overview&&!motion&&(a||b)){pauseForInput();if(!projection)releaseFocus();pan(-b*dt*230,a*dt*230)}
  if(overview||projection||motion)a=b=up=0
  if(motion){
  const {from,end,duration}=motion
