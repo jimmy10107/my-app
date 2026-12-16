@@ -272,7 +272,7 @@ async function init(){
  if(overview&&projection)nextSlide=performance.now()+11000
  haltUntil=0
  motion=null;keys={};dxJoy=dyJoy=0
- if(changed){drag=null;filter=0;$('filter').textContent='全部植栽';shadowX=999}
+ if(changed){drag=null;ignoreClickUntil=0;filter=0;$('filter').textContent='全部植栽';shadowX=999}
  if(overview){if(changed||g||projection)overviewPose(g);else selected=null}
  else if(g){
  focusRecord(g)
@@ -309,7 +309,11 @@ async function init(){
  dot.title=g.name+' 種下的'+labels[g.k];dot.setAttribute('aria-label',dot.title);dot.dataset.id=g.id
  dot.style.left=u+'px';dot.style.top=v+'px';dot.className=g.id===selected?'chosen':''
  dot.onfocus=pauseForInput
- dot.onclick=e=>{if(e.detail===0)selectPoint(g.id)}
+ dot.onclick=e=>{
+   // Native clicks also cover assistive technology and browsers without pointer capture.
+   if(e.detail!==0&&performance.now()<ignoreClickUntil)return
+   selectPoint(g.id)
+ }
  if(arrival?.id===g.id&&!dot.getAnimations().length&&performance.now()-arrival.t<1400){
  dot.animate([{transform:'translate('+(.15*innerWidth-u)+'px,'+(.86*innerHeight-v)+'px) scale(2)'},{transform:'translate(0,0)'}],{duration:1400,delay:arrival.t-performance.now(),easing:'ease-out'})
  }
@@ -464,15 +468,21 @@ async function init(){
  $('lower').onclick=()=>aerialZoom(1/1.28)
  c.onwheel=e=>{if(overview){e.preventDefault();aerialZoom(Math.exp(Math.sign(e.deltaY)*.09))}}
  window.onresize=size;size();home(false)
- // Capture on the canvas, even if a moving marker disappears during the gesture.
+ let ignoreClickUntil=0
  function selectPoint(id){
-   if(guests?.some(g=>g.id===id))parent.postMessage({type:'forest-track',id},location.origin)
+   if(!overview||motion||!guests?.some(g=>g.id===id))return
+   pauseForInput()
+   parent.postMessage({type:'forest-track',id},location.origin)
  }
  function startDrag(e){
    if(drag||motion||e.button!==0||projection&&!overview)return
    pauseForInput()
-   drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,plant:e.target.closest('#points button')?.dataset.id}
-   c.setPointerCapture(e.pointerId)
+   const point=e.target.closest('#points button')
+   ignoreClickUntil=0
+   drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,plant:point?.dataset.id,
+     threshold:point&&e.pointerType!=='mouse'?13:6}
+   // Leave marker taps on the button. Capture only once the gesture becomes a pan.
+   if(!point&&e.isTrusted&&c.setPointerCapture)c.setPointerCapture(e.pointerId)
  }
  c.onpointerdown=startDrag
  dots.onpointerdown=startDrag
@@ -490,22 +500,28 @@ async function init(){
  function moveDrag(e){
    if(!drag||drag.id!==e.pointerId||motion||projection&&!overview)return
    const dx=e.clientX-drag.x,dy=e.clientY-drag.y
-   if(!drag.moved&&Math.hypot(dx,dy)<6)return
+   if(!drag.moved&&Math.hypot(dx,dy)<drag.threshold)return
+   if(!drag.moved&&drag.plant&&e.type==='pointermove'&&e.buttons&&e.isTrusted&&c.setPointerCapture)c.setPointerCapture(e.pointerId)
    drag.moved=true;drag.x=e.clientX;drag.y=e.clientY;pauseForInput()
    if(!projection)releaseFocus()
    if(overview)pan(dx,dy)
    else{yaw-=dx*.005;pitch=T.MathUtils.clamp(pitch-dy*.005,-1.5,1.5);dirty=true}
  }
- c.onpointermove=moveDrag
- c.onpointerup=e=>{
+ window.addEventListener('pointermove',moveDrag,true)
+ window.addEventListener('pointerup',e=>{
    if(!drag||drag.id!==e.pointerId)return
    moveDrag(e)
    const tap=drag.plant&&!drag.moved&&overview&&!motion
    const id=drag.plant
+   if(id)ignoreClickUntil=performance.now()+700
    drag=null;pauseForInput()
    if(tap)selectPoint(id)
- }
- c.onlostpointercapture=c.onpointercancel=e=>{if(drag?.id===e.pointerId)drag=null}
+ },true)
+ window.addEventListener('pointercancel',e=>{
+   if(drag?.id!==e.pointerId)return
+   if(drag.moved)ignoreClickUntil=performance.now()+700
+   drag=null
+ },true)
   let key=e=>({ArrowUp:'w',ArrowLeft:'a',ArrowDown:'s',ArrowRight:'d'}[e.key]||e.key.toLowerCase())
  window.onkeydown=e=>{if(!$('garden').open&&e.target.tagName!=='SELECT')keys[key(e)]=1};window.onkeyup=e=>keys[key(e)]=0;window.onblur=()=>{keys={};drag=null}
  document.querySelectorAll('[data-k]').forEach(b=>{b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys[b.dataset.k]=1};b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>keys[b.dataset.k]=0})
