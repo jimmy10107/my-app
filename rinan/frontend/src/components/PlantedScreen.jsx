@@ -71,6 +71,9 @@ export function PlantedScreen({ plantType, plantingId, nickname, message, notice
       <Link className="planted__wall-link" to={wallPathForPlanting(plantingId)} onClick={() => onAnalytics?.('wall_open', plantType)}>
         {plantingId ? '在牆上定位我的植物 →' : '看整座花園 →'}
       </Link>
+      <Link className="planted__wall-link" to={wallPathForPlanting(plantingId) + (wallPathForPlanting(plantingId).includes('?') ? '&' : '?') + 'view=forest'} onClick={() => onAnalytics?.('wall_open', plantType)}>
+        {plantingId ? '在森林找我的植物' : '進入森林漫遊'}
+      </Link>
       <PlantShareButton plant={plant} displayName={nickname} onSharingChange={setSharingPhoto} onAnalytics={onAnalytics}
         capturePlant={() => {
           const image = stillsRef.current[frame];
@@ -91,3 +94,4 @@ export function PlantedScreen({ plantType, plantingId, nickname, message, notice
     </div>
   );
 }
+

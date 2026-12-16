@@ -24,6 +24,19 @@ function byCreatedAt(a, b) {
 
 export function WallPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const view = searchParams.get('view');
+  const forest = view === 'forest' || view === 'projection';
+  const projection = view === 'projection';
+  const frame = useRef(null);
+  const [revision, retryLocate] = useState(0);
+  function switchMode(mode) {
+    setSearchParams(current => {
+      const next = new URLSearchParams(current);
+      if (mode) next.set('view', mode);
+      else next.delete('view');
+      return next;
+    });
+  }
   const requestedPlantId = linkedPlantingId(searchParams);
   const stageRef = useRef(null);
   const canvasRef = useRef(null);
@@ -52,6 +65,7 @@ export function WallPage() {
   // Three.js 場景只建立一次；資料更新時用 setEntries() 局部同步，
   // 不重新建立整個 WebGL context（避免每次有人種下都重新編譯 shader）。
   useEffect(() => {
+    if (forest) return;
     const stage = stageRef.current;
     const timers = new Set();
     const later = (fn, ms) => {
@@ -62,7 +76,8 @@ export function WallPage() {
       timers.add(id);
     };
 
-    const scene = new GardenScene(canvasRef.current, {
+    let scene;
+    try { scene = new GardenScene(canvasRef.current, {
       overlay: overlayRef.current,
       onSelect: (entryId) => {
         const row = rowsRef.current.find((p) => p.id === entryId);
@@ -123,6 +138,11 @@ export function WallPage() {
         );
       },
     });
+    } catch (error) {
+      console.warn('原植生牆無法啟動，切換輕量森林',error);
+      setSearchParams(current=>{ const next = new URLSearchParams(current);next.set('view','forest');return next; },{replace:true});
+      return;
+    }
     sceneRef.current = scene;
 
     // 種子從 QR 卡片的 QR 中間飛出來；手機版沒有 QR 時從卡片中間
@@ -149,7 +169,7 @@ export function WallPage() {
       sceneRef.current = null;
       locateRequestRef.current += 1;
     };
-  }, []);
+  }, [forest]);
 
   // 資料：先讀最新 300 株＋總數；之後即時通道（Supabase Realtime）一有新植株就推進來，
   // 另外每 10 秒再完整對一次，即時通道沒開、斷線或後台下架時牆面一樣會更新。
@@ -167,10 +187,21 @@ export function WallPage() {
           .from('plantings')
           .select(COLUMNS)
           .eq('status', 'approved')
-          .order('created_at', { ascending: false })
+          .order('created_at', { ascending: false }).order('id', { ascending: false })
           .limit(WALL_LIMIT),
         supabase.from('plantings').select('id', { count: 'exact', head: true }).eq('status', 'approved'),
       ]);
+      if (forest && !list.error) {
+        // Fetch older approved rows too, without changing the original wall limit.
+        for (let start = WALL_LIMIT; list.data.length === start; start += WALL_LIMIT) {
+          const page = await supabase.from('plantings').select(COLUMNS).eq('status', 'approved')
+            .order('created_at', { ascending: false }).order('id', { ascending: false })
+            .range(start, start + WALL_LIMIT - 1);
+          if (page.error || cancelled) { inflight = false; if (!cancelled) setOffline(true); return; }
+          list.data.push(...page.data);
+        }
+        list.data = Array.from(new Map(list.data.map(row => [row.id, row])).values());
+      }
       inflight = false;
       if (cancelled) return;
       if (list.error) {
@@ -223,7 +254,7 @@ export function WallPage() {
       window.removeEventListener('online', refresh);
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [forest]);
 
   useEffect(() => {
     if (!rows && !locatedEntry) return;
@@ -232,6 +263,12 @@ export function WallPage() {
     const gardenRows = locatedEntry && !visibleRows.some((row) => row.id === locatedEntry.id)
       ? [...visibleRows, locatedEntry] : visibleRows;
     rowsRef.current = gardenRows;
+    if (forest) {
+      setHoveredPlant(null);
+      prevIdsRef.current = null;
+      setFlyingIds(prev => prev.size ? new Set() : prev);
+      return;
+    }
     // 開機時已經在牆上的植株直接長好；之後才出現的會先飛進花園，落地之後
     // 才算數（文字雲、留言條、總數都等落地那一刻才更新，畫面上的順序才對得起來）。
     const ids = new Set(visibleRows.map((r) => r.id));
@@ -247,11 +284,11 @@ export function WallPage() {
     sceneRef.current?.setEntries(gardenRows, {
       existingIds: new Set(firstLoad ? gardenRows.map((row) => row.id) : locatedEntry ? [locatedEntry.id] : []),
     });
-  }, [rows, locatedEntry]);
+  }, [rows, locatedEntry, forest]);
 
   useEffect(() => {
     sceneRef.current?.focusEntry(locatedEntry?.id ?? null);
-  }, [locatedEntry]);
+  }, [locatedEntry, forest]);
 
   // 較早的搜尋結果不在最新 300 株裡，也要遵守後台下架及更名的同步。
   useEffect(() => {
@@ -300,6 +337,7 @@ export function WallPage() {
       setHoveredPlant(null);
       setStoryEntry(null);
       setLocatedEntry(result.data);
+      retryLocate(n => n + 1);
       setSearchParams((current) => {
         const next = new URLSearchParams(current);
         next.set('plant', result.data.id);
@@ -330,6 +368,26 @@ export function WallPage() {
     }, { replace: true });
   }
 
+  const sendForest = useCallback(() => {
+    if (!forest || !rows || !frame.current) return;
+    const approved = locatedEntry && !rows.some(r => r.id === locatedEntry.id) ? [...rows,locatedEntry].sort(byCreatedAt) : rows;
+    frame.current.contentWindow?.postMessage({
+      type: 'rinan-wall', rows: approved, focus: locatedEntry?.id ?? null, revision, projection, offline
+    }, window.location.origin);
+  }, [forest, rows, locatedEntry, revision, projection, offline]);
+  useEffect(sendForest, [sendForest]);
+  useEffect(() => {
+    function receive(event) {
+      if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return;
+      if (event.data?.type === 'forest-ready') sendForest();
+      if (event.data?.type === 'forest-track') {
+        const row = rowsRef.current.find(item => item.id === event.data.id);
+        if (row) locatePlant(row);
+      }
+    }
+    window.addEventListener('message', receive);
+    return () => window.removeEventListener('message', receive);
+  }, [sendForest,locatePlant]);
   const landed = useMemo(() => (rows ?? []).filter((r) => !flyingIds.has(r.id)), [rows, flyingIds]);
   // 資料還沒回來前天空先空著：第一次排版就用真的資料，大詞才會在正中間
   const cloudWords = useMemo(() => (rows ? buildCloud(landed, { freshIds, limit: 30 }) : []), [rows, landed, freshIds]);
@@ -337,13 +395,16 @@ export function WallPage() {
   const shownTotal = rows ? Math.max(landed.length, total - (rows.length - landed.length)) : null;
 
   return (
-    <div className="wall">
+    <div className={forest ? "wall wall--forest" : "wall"}>
+      {forest ? <iframe ref={frame} title="日南林間漫遊" src="/forest/index.html" allowFullScreen
+        onLoad={sendForest} style={{position:'absolute',inset:0,width:'100%',height:'100%',border:0}} /> : (
       <div className="wall__stage" ref={stageRef}>
         <canvas className="wall__canvas" ref={canvasRef} />
         <canvas className="wall__overlay" ref={overlayRef} />
-      </div>
+      </div>)}
 
       <div className="wall__hud">
+        {!forest && <>
         <header className="wall__header">
           <span className="wall__eyebrow">TO AND FROM｜往返．日南稻站</span>
           <h1><span className="wall__title-en">Grounded in Rinan</span><span>日南生根</span></h1>
@@ -365,9 +426,10 @@ export function WallPage() {
           <button type="button" className="wall__view-reset" onClick={() => sceneRef.current?.resetView()}
             aria-label="恢復花園預設視角與大小">重設</button>
         </div>
-        <PlantSearch rows={rows ?? []} selectedEntry={locatedEntry} locating={locating}
+        </>}
+        <PlantSearch view={forest ? view : 'wall'} onView={switchMode} rows={rows ?? []} selectedEntry={locatedEntry} locating={locating}
           locationError={locationError} onLocate={locatePlant} onClear={clearLocation} onReadStory={setStoryEntry} />
-        {locatedEntry && <div className="wall__located-marker" ref={locationMarkerRef}>
+        {!forest && locatedEntry && <div className="wall__located-marker" ref={locationMarkerRef}>
           <span className="wall__located-ring" aria-hidden="true" />
           <span className="wall__located-line" aria-hidden="true" />
           <button type="button" onClick={() => setStoryEntry(locatedEntry)}>
@@ -384,9 +446,11 @@ export function WallPage() {
           <strong>{hoveredPlant?.displayName}</strong>
           <span>{hoveredPlant?.plantName}</span>
         </div>
+        {(!forest || projection) && <>
         <JoinCard ref={cardRef} highlight={launching} />
         <MessageTicker entries={tickerEntries} />
         <BackgroundMusic />
+        </>}
       </div>
 
       <StoryModal
@@ -397,3 +461,4 @@ export function WallPage() {
     </div>
   );
 }
+

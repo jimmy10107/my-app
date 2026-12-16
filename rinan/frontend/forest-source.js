@@ -1,0 +1,367 @@
+import {gunzipSync} from 'three/addons/libs/fflate.module.js'
+import * as T from 'three'
+const $=id=>document.getElementById(id)
+async function init(){
+ const data=JSON.parse(new TextDecoder().decode(gunzipSync(new Uint8Array(await (await fetch('./scene.bin')).arrayBuffer()))))
+ window.phase('正在啟動 3D 畫面…')
+ const scene=new T.Scene(),cam=new T.PerspectiveCamera(66,1,.02,90),gl=(()=>{try{return new T.WebGLRenderer({antialias:true,powerPreference:"high-performance"})}catch{document.querySelector('small').textContent='日南稻站 · 輕量模式';return fallback()}})()
+ function fallback(){
+ const c=document.createElement('canvas'),ctx=c.getContext('2d'),pictures=[]
+ const bug=document.createElement('canvas');bug.width=120;bug.height=140
+ const b=bug.getContext('2d')
+ function oval(x,y,w,h,col){b.fillStyle=col;b.beginPath();b.ellipse(x,y,w,h,0,0,Math.PI*2);b.fill()}
+ for(let i=0;i<3;i++){oval(60,50+i*24,58,4,'#182121')}
+ oval(60,31,29,24,'#182121');oval(60,77,46,54,'#d63011');oval(60,77,1.8,54,'#221c17')
+ for(let i=0;i<3;i++)for(let x of [40,80])oval(x,49+i*26,8,9,'#201c1a')
+ return {domElement:c,shadowMap:{},setPixelRatio(){},setSize(w,h){c.width=w;c.height=h},render(scene,cam){
+ let W=c.width,H=c.height,sky=ctx.createLinearGradient(0,0,0,H)
+ sky.addColorStop(0,'#5fa9d1');sky.addColorStop(.62,'#f3efcd');sky.addColorStop(1,'#ebce91');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H)
+ cam.updateMatrixWorld()
+ const scale=H/2/Math.tan(cam.fov*Math.PI/360),horizon=H/2+Math.tan(pitch)*scale
+ ctx.fillStyle='#82964d';ctx.fillRect(0,horizon,W,Math.max(0,H-horizon))
+ let pt=new T.Vector3()
+ function screen(x,y,z){
+ pt.set(x,z,-y).applyMatrix4(cam.matrixWorldInverse)
+ let f=scale/-pt.z
+ return [W/2+pt.x*f,H/2-pt.y*f,-pt.z,f]
+ }
+ const dirt=ctx.createLinearGradient(0,horizon,0,H+1);dirt.addColorStop(0,"#d7bc80");dirt.addColorStop(1,"#ad8956");ctx.fillStyle=dirt
+ for(let i=0;i<80;i++){
+ const ps=[[-.72,i-30],[.72,i-30],[.72,i-29],[-.72,i-29]].map(([x,y])=>screen(x,y,0))
+ if(ps.some(q=>q[2]<.02))continue
+ ctx.beginPath();for(let [x,y] of ps)ctx.lineTo(x,y);ctx.fill()
+ }
+ for(let i=0;i<2100;i++){
+ let x=Math.sin(i*579.13)*.71,y=(i*.618034%1)*16-eye.z-8,[u,v,d,f]=screen(x,y,0)
+ if(d<.3||d>12||v>H)continue
+ ctx.fillStyle=i%2?'#fdf1bb55':'#59412c4d';ctx.fillRect(u,v,f*.012,f*.005)
+ }
+ let list=[]
+ for(let arr of [visitors,native]){
+ if(filter===1&&arr===native||filter===2&&arr===visitors)continue
+ for(let [id,x,y,z,a,s] of arr){
+ let [u,v,d,f]=screen(x,y,z),[,, , ,w,h]=data[labels[Math.floor(id/3)]+id%3]
+ if(d<.25||d>50||u+w*s*f/2<0||u-w*s*f/2>W)continue
+ list.push([d,id,u,v,w*s*f,h*s*f,arr===visitors?screen(x,y,[1.2,1.28,1.65,1.63,2.45,1.6][Math.floor(id/3)]*s):null])
+ }}
+ for(let [d,id,u,v,w,h,marker] of list.sort((a,b)=>b[0]-a[0])){
+ if(!pictures[id]&&!hd[id]){
+ let pic=document.createElement('canvas');pic.width=128;pic.height=192
+ pic.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(cards[id].material.map.image.data),128,192),0,0);pictures[id]=pic
+ }
+ ctx.globalAlpha=Math.max(.18,1-d/65);ctx.drawImage(hd[id]||pictures[id],u-w/2,v-h,w,h)
+ if(false){ctx.globalAlpha=1;ctx.fillStyle='#ffbd38';ctx.beginPath();ctx.arc(marker[0],marker[1],6,0,7);ctx.fill()}
+ }
+ ctx.globalAlpha=1
+ const haze=ctx.createRadialGradient(W*.28,H*.11,0,W*.28,H*.11,W*.55);haze.addColorStop(0,'#ffedb582');haze.addColorStop(1,'#ffe19000');ctx.fillStyle=haze;ctx.fillRect(0,0,W,H)
+ if(fly&&!first){ctx.drawImage(bug,W*.5-36,H*.6,72,84)}
+ }}
+ }
+ document.body.append(gl.domElement)
+ const c=gl.domElement
+ c.addEventListener('webglcontextlost',()=>window.failForest('3D 畫面已中斷，請重新載入。'))
+ gl.setPixelRatio(Math.min(devicePixelRatio,2,Math.sqrt(3400000/(innerWidth*innerHeight))))
+ scene.background=new T.Color(0xc4e3ea);scene.fog=new T.FogExp2(0xe0eaca,.039)
+ scene.add(new T.HemisphereLight(0xfffee9,0xb7b892,1.65))
+ let sun=new T.DirectionalLight(0xffe2aa,2.15);sun.position.set(-12,19,-6);sun.castShadow=true;scene.add(sun)
+ gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFSoftShadowMap;gl.shadowMap.autoUpdate=false;gl.shadowMap.needsUpdate=true
+ Object.assign(sun.shadow.camera,{left:-18,right:18,top:18,bottom:-18,near:.1,far:60});sun.shadow.camera.updateProjectionMatrix();sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.00025;sun.shadow.normalBias=.009
+ let beetle,counts=0
+ const dummy=new T.Object3D(),mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
+ const labels=['水稻','芋頭','臺灣欒樹','構樹','甜根子草','木麻黃'],types=['rice','taro','koelreuteria','broussonetia','miscanthus','casuarina']
+ const cards=[],models={},details={},ready=[],slots=[],native=[],visitors=[]
+ let filter=0
+ function layer(geo,material,n){
+ let mesh=new T.InstancedMesh(geo,material,n);mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);return mesh
+ }
+ for(const [name,[vs,fs,cs,ps,w,h,img]] of Object.entries(data)){
+ let pos=[],col=[]
+ fs.forEach((f,i)=>{let color=new T.Color('#'+cs[i]);for(let j=2;j<f.length;j++)for(let n of [f[0],f[j-1],f[j]]){let [x,y,z]=vs[n];pos.push(x,z,-y);col.push(color.r,color.g,color.b)}})
+ let g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.computeVertexNormals()
+ if(name==='瓢蟲'){beetle=new T.Mesh(g,new T.MeshPhongMaterial({vertexColors:true,shininess:45,side:T.DoubleSide}));scene.add(beetle);continue}
+ if(!img){for(let [x,y,z,a,s] of ps){const m=new T.Mesh(g,mat);m.position.set(x,z,-y);m.rotation.y=a;m.scale.setScalar(s);scene.add(m);details[name]=m}continue}
+ const k=labels.indexOf(name.slice(0,-1)),id=k*3+Number(name.slice(-1))
+ if(vs.length)models[k]=layer(g,mat,128)
+ const bytes=Uint8Array.from(atob(img),x=>x.charCodeAt(0)), pixels=new Uint8Array(128*192*4)
+ for(let i=0;i<128*192;i++){let j=bytes[256+i]*4;for(let n=0;n<4;n++)pixels[i*4+n]=bytes[j+n]}
+ const tex=new T.DataTexture(pixels,128,192);tex.flipY=true;tex.colorSpace=T.SRGBColorSpace;tex.generateMipmaps=true;tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;tex.needsUpdate=true
+ cards[id]=layer(new T.PlaneGeometry(w,h).translate(0,h/2,0),new T.MeshBasicMaterial({map:tex,alphaTest:.39,side:T.DoubleSide}),ps.length+512)
+ for(let p of ps)slots.push([id,...p])
+ }
+
+ const pin=layer(new T.SphereGeometry(.048,6,4),new T.MeshBasicMaterial({color:0xffbd38}),512)
+ // Keep one stable, mixed landscape slot per approved planting.
+ const pools=Array.from({length:6},()=>[])
+ for(const p of slots)pools[Math.floor(p[0]/3)].push(p)
+ let seed=10107
+ function randomSlot(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
+ const order=[]
+ for(const pool of pools){
+ for(let i=pool.length-1;i>0;i--){let j=Math.floor(randomSlot()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]]}
+ }
+ const cycle=[0,1,2,3,4,5,0,1,4,5,0,3]
+ while(order.length<slots.length)for(const k of cycle)if(pools[k].length)order.push(pools[k].pop())
+ function pairLandscape(total){
+ native.length=Math.min(total,native.length)
+ while(native.length<total){
+ const i=native.length,p=order[i%order.length]
+ if(i<order.length)native.push(p)
+ else {
+ const [id,x,y,z,a,s]=p,t=i*2.39996323
+ native.push([id,x+Math.cos(t)*.62,y+Math.sin(t)*.62,z,a+t,s*.89])
+ }
+ }
+ }
+ const snapshot=[62,35,51,35,17,25]
+ let lastCounts=''
+ function apply(nums,status){
+ let total=nums.reduce((a,b)=>a+b,0)
+ pairLandscape(total)
+ $('stats').textContent='遊客植栽 '+total+' · 原生生態 '+native.length.toLocaleString('en-US')
+ $('status').textContent=status
+ if(lastCounts===nums.join())return
+ lastCounts=nums.join();visitors.length=0;shadowX=999
+ nums.forEach((n,k)=>{
+ for(let i=0;i<n;i++){
+ let j=i%64,t=Math.floor(i/64),a=i*2.399+k
+ let [x,y]=[[-.77-.35*Math.floor(j/32)-t*.7,-5.8+j%32*.36],[.88+Math.floor(j/16)*.88+t*3.6,-5.8+j%16*.73],[-2.1-j%6*3.2,10.7+Math.floor(j/6)*2.47],[2.2+j%6*3.2,10.6+Math.floor(j/6)*2.5],[(i%2?-1:1)*(.84+Math.floor(j/16)*.45),6.2+Math.floor(j%16/2)*.51],[(i%2?-1:1)*(10.1+Math.floor(j/16)*2.2),-6+Math.floor(j%16/2)*2.13]][k]
+ if(t){x=22*Math.sin(a*3);y=9+22*Math.cos(a*5)}
+ visitors.push([k*3+i%3,x,y,0,a,.8+.11*Math.cos(i*9)])
+ }
+ })
+ for(let [i,m] of cards.entries()){
+ let n=visitors.filter(v=>v[0]===i).length+native.filter(v=>v[0]===i).length
+ if(n>m.instanceMatrix.count){scene.remove(m);m.dispose();cards[i]=layer(m.geometry,m.material,n+128)}
+ }
+ dirty=true
+ }
+ function put(m,x,y,z,a,s){
+ dummy.position.set(x,z,-y);dummy.rotation.y=a;dummy.scale.setScalar(s);dummy.updateMatrix();m.setMatrixAt(m.count++,dummy.matrix)
+ }
+ const meshes=()=>[...cards,...Object.values(models),pin]
+ function update(){
+ for(let m of meshes())m.count=0
+ for(let arr of [visitors,native]){
+ if((filter===1&&arr===native)||(filter===2&&arr===visitors))continue
+ for(let [id,x,y,z,a,s] of arr){
+ let k=Math.floor(id/3),dx=x-eye.x,dy=y+eye.z,dist=dx*dx+dy*dy
+ if(dist>2200)continue
+ let near=models[k],detail=dist<[4,6,20,19,6,24][k]&&near.count<128
+ put(detail?near:cards[id],x,y,z,detail?a:yaw,s)
+ 
+ }}
+ nearby();for(let m of meshes()){m.visible=m.count>0;m.instanceMatrix.needsUpdate=true}
+ }
+ let projection=false,revision=-1,lastFocus=null,slide=0,nextSlide=0
+ function focusRecord(g){
+ const target=visitors.filter(v=>Math.floor(v[0]/3)===g.k)[g.index]
+ if(!target)return
+ const [,x,y,,,scale]=target
+ selected=g.id;mode(false);filter=1;$('filter').textContent='只看遊客植栽'
+ const side=x<0?1:-1,dist=[1.35,1.5,3,3,1.8,3][g.k]
+ eye.set(x+side*dist*.6,1.56,-y+dist*.8);yaw=Math.atan2(side*.6,.8);pitch=Math.atan2([1.2,1.28,1.65,1.63,2.45,1.6][g.k]*scale-1.56,dist)
+
+ filter=0;$('filter').textContent='全部植栽';shadowX=999;dirty=true
+ $('place').textContent=labels[g.k]+' · 遊客植栽'
+ }
+ function receive(event){
+ if(event.source!==parent||event.origin!==location.origin||event.data?.type!=='rinan-wall')return
+ const {rows,focus,offline}=event.data
+ const records=[],nums=types.map(()=>0),seen=new Set()
+  for(let row of rows){let k=types.indexOf(row.plant_type);if(k<0||seen.has(row.id))continue;seen.add(row.id);records.push({id:row.id,k,index:nums[k]++,name:row.display_name||"日南的一位朋友",note:row.message||""})}
+ const newest=records.at(-1)
+ if(event.data.projection&&!focus&&newest&&newest.id!==guests?.at(-1)?.id){slide=0;nextSlide=0}
+ const changed=projection!==event.data.projection
+ projection=event.data.projection;document.body.classList.toggle('showcase',projection)
+ guests=records;byType=types.map((t,k)=>records.filter(r=>r.k===k))
+ apply(nums,offline?'連線不穩，保留上次同步':'已同步 · 靠近看種植者')
+ if(changed||lastFocus!==focus||revision!==event.data.revision||(focus&&selected&&selected!==focus)){
+ const g=records.find(r=>r.id===focus)
+ if(g)focusRecord(g)
+ else if(lastFocus||changed){home(false);filter=0;$('filter').textContent='全部植栽'}
+ lastFocus=focus;revision=event.data.revision;nextSlide=0
+ }
+ dirty=true
+ }
+ function track(){
+ if(follow)parent.postMessage({type:'forest-track',id:follow},location.origin)
+ }
+ $('encounter').onclick=track
+ $('encounter').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();track()}}
+ let tex=document.createElement('canvas');tex.width=tex.height=512
+ let ctx=tex.getContext('2d');ctx.fillStyle='#66743f';ctx.fillRect(0,0,512,512)
+ for(let i=0;i<16000;i++){let x=Math.random()*512,y=Math.random()*512,w=Math.random()*3;ctx.fillStyle=Math.abs(x-256)<5+Math.random()*2?'#e3bc83aa':['#2b492955','#9da453aa','#c8b67566'][i%3];ctx.fillRect(x,y,w,w*.68)}
+ for(let i=0;i<5000;i++){ctx.fillStyle=i%2?'#4d39192e':'#fbefb73d';ctx.fillRect(Math.random()*512,Math.random()*512,1.4,.9)}
+ let map=new T.CanvasTexture(tex);map.colorSpace=T.SRGBColorSpace
+ let ground=new T.Mesh(new T.PlaneGeometry(80,80),new T.MeshLambertMaterial({map}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground)
+  function taroGeometry(){
+ const pos=[],col=[]
+ function vertex(p,c){pos.push(...p.toArray());col.push(...c.toArray())}
+ function tri(a,b,c){for(let p of [a,b,c])vertex(p.p,p.c)}
+ for(let i=0;i<8;i++){
+ const angle=i*2.4,axis=new T.Vector3(Math.cos(angle),0,Math.sin(angle)),side=new T.Vector3(-axis.z,0,axis.x)
+ const h=.62+.45*(i%3)/2,top=axis.clone().multiplyScalar(.51-.31*h);top.y=h
+ const leaf=new T.Color([0x35814a,0x589039,0x287852,0x477c31][i%4])
+ const length=.46+.17*(i%3)/2
+ function sample(t,q){
+ const u=Math.abs(q),width=.265*Math.pow(Math.sin(t*Math.PI),.63)
+ const y=.096*Math.sin(t*Math.PI)-(.27-i%3*.09)*t+.043*u*u+.009*u*Math.sin(39*t)
+ const p=top.clone().addScaledVector(axis,t*length-.09-width*.78*u*(1-t)).addScaledVector(side,width*q);p.y+=y
+ const vein=Math.abs(Math.sin((t-u*.14)*Math.PI*8))
+ let c=leaf.clone().multiplyScalar(.78+.38*t+.16*Math.cos(44*t-u*5)+.18*u)
+ if(!q||vein<.085)c.lerp(new T.Color(0xc0d76a),q?.28:.67)
+ return {p,c}
+ }
+ for(let j=0;j<38;j++)for(let a=-8;a<8;a++){
+ const p=sample(j/38,a/8),q=sample((j+1)/38,a/8),r=sample((j+1)/38,(a+1)/8),s=sample(j/38,(a+1)/8)
+ tri(p,s,q);tri(s,r,q)
+ }
+ function stem(j,t){
+ let p=top.clone().multiplyScalar(t);p.x+=.014*Math.cos(j*.785398);p.z+=.014*Math.sin(j*.785398);p.y+=t*.07
+ return {p,c:new T.Color(0x76a64b).multiplyScalar(.55+t*.6)}
+ }
+ for(let j=0;j<8;j++){tri(stem(j,0),stem(j,1),stem(j+1,0));tri(stem(j,1),stem(j+1,1),stem(j+1,0))}
+ }
+ const geo=new T.BufferGeometry()
+ geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('color',new T.Float32BufferAttribute(col,3));geo.computeVertexNormals()
+ return geo
+ }
+ if(gl.isWebGLRenderer){
+ models[1].geometry=taroGeometry()
+ const sky=new T.Mesh(new T.SphereGeometry(72,36,24),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,
+ vertexShader:'varying vec3 dir; void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:`varying vec3 dir;
+ void main(){vec3 n=normalize(dir);float sun=max(0.,dot(n,normalize(vec3(-.42,.35,-1.))));
+ vec3 c=mix(vec3(1.,.91,.71),vec3(.18,.52,.86),smoothstep(-.07,.8,n.y));
+ gl_FragColor=vec4(c+vec3(1.,.78,.47)*(.46*pow(sun,14.)+1.1*pow(sun,540.)),1.);
+ #include <colorspace_fragment>
+ }`}))
+ scene.add(sky)
+ const grass=[],tints=[]
+ for(let i=0;i<17500;i++){
+ const x=(Math.random()-.5)*35,z=Math.random()*42-27
+ if(Math.abs(x)<.59+Math.random()*.32)continue
+ const h=.05+Math.random()*.19,w=.012+Math.random()*.021
+ grass.push(x-w,0,z,x+w,.002,z,x+.068,h,z+.02)
+ tints.push(.023,.06,.013,.08,.13,.02,.33,.48,.068)
+ }
+ let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(grass,3));geo.setAttribute('color',new T.Float32BufferAttribute(tints,3))
+ scene.add(new T.Mesh(geo,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide})))
+ for(let m of Object.values(models)){m.castShadow=m.receiveShadow=true}
+ for(let m of cards)m.castShadow=true
+ const seed=document.createElement('canvas');seed.width=seed.height=256
+ let brush=seed.getContext('2d');brush.fillStyle='#aaa28c';brush.fillRect(0,0,256,256)
+ for(let i=0;i<24000;i++){brush.fillStyle=i%2?'#47382844':'#fff9cd66';brush.fillRect(Math.random()*256,Math.random()*256,Math.random()*4,1+Math.random())}
+ let grain=new T.CanvasTexture(seed);grain.wrapS=grain.wrapT=T.RepeatWrapping;grain.repeat.set(32,32);grain.anisotropy=8
+ ground.material=new T.MeshStandardMaterial({map,bumpMap:grain,bumpScale:.036,roughness:1})
+ ground.material.onBeforeCompile=sh=>{sh.uniforms.grain={value:grain};sh.fragmentShader='uniform sampler2D grain;\n'+sh.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=.56+.74*texture2D(grain,vMapUv*32.).r;')}
+ map.anisotropy=8
+ }
+ let selected=null,first=false; $('pov').onclick=()=>{first=!first;beetle.visible=!first;$('pov').textContent=first?'跟隨瓢蟲':'第一人稱';dirty=true};let keys={},fly=false,yaw=0,pitch=0,dirty=true,drag,travel=0,vel=0
+ let eye=new T.Vector3(),forward=new T.Vector3(),right=new T.Vector3()
+ function mode(on){
+ fly=on;$('pov').hidden=!on;beetle.visible=on&&!first;$('lift').hidden=!on;$('human').classList.toggle('on',!on);$('bug').classList.toggle('on',on)
+ $('hint').textContent=on?'拖曳轉向 · 持續前進加速 · E 升 Q 降':'拖曳看四周 · 搖桿或方向鍵移動'
+ cam.near=on?.00045:.025;cam.fov=on?74:64;cam.updateProjectionMatrix();dirty=true;vel=0
+ }
+ function home(on){selected=null;mode(on);eye.set(...(on?[0,.963,-.167]:[0,1.56,5.2]));pitch=on?(first?.09:-.62):-.07;yaw=0;$('place').textContent=on?'葉脈上的瓢蟲':'日南林間漫遊'}
+ $('human').onclick=()=>{if(fly){mode(false);eye.y=1.56;pitch=0;$('place').textContent='林間步行'}else home(false)}
+ $('bug').onclick=()=>home(true);$('home').onclick=()=>home(false)
+ $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+ if(!document.fullscreenEnabled)$('full').hidden=true
+ $('jump').onchange=e=>{
+ let n=e.target.selectedIndex;if(!n)return;selected=null
+ let [x,y,h,a]=[[],[-1.27,-4,.82,.67],[1.05,-3,.67,-.82],[0,9.6,3.9,1.11],[0,10,2.65,-.98],[-.9,5,1.9,.64],[0,13,4,-.64]][n]
+ eye.set(x,fly?h:1.56,-y);yaw=a;pitch=n<3?fly?-.12:-.45:n===5?.07:fly?.26:.64;dirty=true;$('place').textContent=e.target.value;e.target.selectedIndex=0;e.target.blur()
+ }
+ function size(){gl.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();dirty=true}
+ window.onresize=size;size();home(false)
+ c.onpointerdown=e=>{drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)}
+ c.onlostpointercapture=()=>drag=null
+ c.onpointermove=e=>{if(!drag)return;selected=null;yaw-=(e.clientX-drag[0])*.005;pitch=T.MathUtils.clamp(pitch-(e.clientY-drag[1])*.005,-1.5,1.5);drag=[e.clientX,e.clientY];dirty=true}
+ let key=e=>({ArrowUp:'w',ArrowLeft:'a',ArrowDown:'s',ArrowRight:'d'}[e.key]||e.key.toLowerCase())
+ window.onkeydown=e=>{if(!$('garden').open&&e.target.tagName!=='SELECT')keys[key(e)]=1};window.onkeyup=e=>keys[key(e)]=0;window.onblur=()=>keys={}
+ document.querySelectorAll('[data-k]').forEach(b=>{b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys[b.dataset.k]=1};b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>keys[b.dataset.k]=0})
+  let follow=null
+ const point=new T.Vector3(),joy=$('joy'),stick=$('stick')
+ let dxJoy=0,dyJoy=0
+ function joystick(e){
+ const box=joy.getBoundingClientRect(),x=e.clientX-box.left-box.width/2,y=e.clientY-box.top-box.height/2
+ const len=Math.max(36,Math.hypot(x,y));dxJoy=x/len;dyJoy=-y/len;stick.style.transform='translate('+dxJoy*34+'px,'+(-dyJoy*34)+'px)'
+ }
+ joy.onpointerdown=e=>{joy.setPointerCapture(e.pointerId);joystick(e)}
+ joy.onpointermove=e=>{if(joy.hasPointerCapture(e.pointerId))joystick(e)}
+ joy.onlostpointercapture=()=>{dxJoy=dyJoy=0;stick.style.transform=''}
+ function nearby(){
+ cam.updateMatrixWorld()
+ let best=99,choice=null
+ if(guests&&filter!==2){
+ const indices=types.map(()=>0)
+ for(const [id,x,y,,,s] of visitors){
+ const k=Math.floor(id/3),row=byType[k][indices[k]++]
+ if(!row)continue
+ const h=[1.2,1.28,1.65,1.63,2.45,1.6][k]*s
+ let range=Math.hypot(x-eye.x,y+eye.z,h-eye.y)
+ if(range>4.8||range<.1)continue
+ point.set(x,h,-y).project(cam)
+ if(point.z>1||point.z< -1||Math.abs(point.x)>.92||Math.abs(point.y)>.79)continue
+ let score=range+1.45*Math.abs(point.x)+.55*Math.abs(point.y)-(row.id===follow?.62:0)-(row.id===selected?8:0)
+ if(score<best){best=score;choice={row,range,x,y,h,u:point.x,v:point.y}}
+ }}
+ follow=choice?.row.id
+ $('encounter').hidden=$('target').hidden=!choice
+ if(choice){
+ const {row,range,x,y,h,u,v}=choice
+ $('who').textContent=row.name+' 種下的'+labels[row.k]
+ $('words').textContent=row.note
+ $('distance').textContent=range.toFixed(1)+' 公尺'
+ $('target').style.left=(50+50*u)+'%';$('target').style.top=(50-50*v)+'%'
+ put(pin,x,y,h,0,Math.min(1,range*.25))
+ }
+ }
+ const hd=[]
+ function loadDetails(){
+ for(let id of [0,3,6,9,12,15,1,4,7,10,13,16,2,5,8,11,14,17]){
+ const img=new Image();img.decoding='async'
+ img.onload=()=>{hd[id]=img;shadowX=999;const tex=new T.Texture(img);tex.colorSpace=T.SRGBColorSpace;tex.needsUpdate=true;tex.anisotropy=4
+ const m=cards[id].material;m.map.dispose();m.map=tex;m.alphaTest=.29;m.needsUpdate=true;dirty=true}
+ img.src='./flora'+id+'.webp'
+ }
+ }
+ let last=performance.now(),shadowX=999,shadowZ=999
+ function draw(t){
+ if(projection&&!lastFocus&&guests?.length&&!document.hidden&&t>=nextSlide){
+ focusRecord(guests[guests.length-1-(slide++%guests.length)])
+ nextSlide=t+10000
+ }
+ let dt=Math.min(.08,(t-last)/1000);last=t
+ let a=(keys.w||0)-(keys.s||0),b=(keys.d||0)-(keys.a||0),up=fly?((keys.e||0)-(keys.q||0)):0
+ a+=dyJoy;b+=dxJoy
+ const norm=Math.max(1,Math.hypot(a,b));a/=norm;b/=norm
+ if(a||b||up){selected=null;
+ travel+=dt;vel=fly?Math.min(2.2,.025*Math.exp(2.3*travel)):1.85
+ forward.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw))
+ eye.addScaledVector(forward,a*dt*vel).addScaledVector(right,b*dt*vel);eye.y+=up*vel*dt
+ eye.clamp(new T.Vector3(-23,.012,-34),new T.Vector3(23,12,15));dirty=true
+ }else travel=0
+ if(dirty){
+ cam.rotation.set(pitch,yaw,0,'YXZ');cam.position.copy(eye)
+ if(fly&&!first){beetle.position.copy(eye);beetle.rotation.y=yaw;cam.translateZ(cam.aspect<.8?.028:.018);cam.translateY(cam.aspect<.8?.004:.0045)}
+ if(!fly&&travel&&!matchMedia('(prefers-reduced-motion: reduce)').matches)cam.position.y+=.016*Math.sin(travel*9)
+ if(gl.isWebGLRenderer&&(Math.abs(eye.x-shadowX)+Math.abs(eye.z-shadowZ)>3||!hd[0])){
+ shadowX=eye.x;shadowZ=eye.z;sun.position.set(eye.x-11,19,eye.z-10);sun.target.position.set(eye.x,0,eye.z);sun.target.updateMatrixWorld();gl.shadowMap.needsUpdate=true
+ }
+ update();gl.render(scene,cam);dirty=false;window.forestShown()
+ }
+ requestAnimationFrame(draw)
+ }
+ apply(types.map(()=>0),'等待植生牆同步…');$('stats').textContent='讀取公開植栽中…'
+ $('filter').onclick=()=>{filter=(filter+1)%3;shadowX=999;$('filter').textContent=['全部植栽','只看遊客植栽','只看原生生態'][filter];dirty=true}
+
+ let guests=null,busy=false,byType=[]
+ window.addEventListener('message',receive)
+ draw(last);loadDetails()
+ if(parent!==window)parent.postMessage({type:'forest-ready'},location.origin)
+ else location.replace('/#/wall?view=forest')
+}
+init().catch(e=>{console.error(e);window.failForest('無法啟動 3D 畫面，請在支援 WebGL 2 的瀏覽器中開啟。')})
