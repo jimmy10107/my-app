@@ -2,7 +2,9 @@ import {specimens} from './botany.mjs'
 import {gunzipSync} from 'three/addons/libs/fflate.module.js'
 import * as T from 'three'
 import { ArrivalOverlay, GO_MS } from './src/three/arrivalOverlay.js'
-import { plantVisual, freshArrivalIds, advanceArrivalTime, ARRIVAL_HOLD_MS } from './src/three/forestLifecycle.js'
+import { plantVisual, freshArrivalIds, advanceArrivalTime, ARRIVAL_HOLD_MS, CYCLE_MS } from './src/three/forestLifecycle.js'
+import { createLeafFall } from './src/three/leafFall.js'
+import { organState, PHENOLOGY_GLSL } from './src/three/phenology.js'
 const $=id=>document.getElementById(id)
 async function init(){
  window.phase('正在啟動 3D 畫面…')
@@ -79,12 +81,13 @@ async function init(){
  const dummy=new T.Object3D(),mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
  const labels=['水稻','芋頭','臺灣欒樹','構樹','甜根子草','木麻黃'],types=['rice','taro','koelreuteria','broussonetia','miscanthus','casuarina']
  const cards=[],models={},details={},ready=[],slots=[],native=[],visitors=[]
+ let leafFall=null,fallCandidates=[]
  const lifeById=new Map(),landAtById=new Map(),arrivalSeen=new Set(),arrivalQueue=[]
  const neutralLife={scale:1,opacity:1,wilt:0,tint:[1,1,1],visible:true,stage:'成熟'}
  let activeArrival=null,qrOrigin=null,lastLifeUpdate=-Infinity
  function visualFor(p){const row=p.length>6?byType[Math.floor(p[0]/3)]?.[p[6]]:null;return row?lifeById.get(row.id)||neutralLife:neutralLife}
  function currentScale(p){return p[5]*visualFor(p).scale}
- function refreshLife(now){for(const row of guests??[])lifeById.set(row.id,plantVisual(row.createdAt,now,landAtById.get(row.id)));lastLifeUpdate=performance.now()}
+ function refreshLife(now){for(const row of guests??[])lifeById.set(row.id,plantVisual(row.createdAt,now,landAtById.get(row.id),row.k));lastLifeUpdate=performance.now()}
  let filter=0
  function layer(geo,material,n){
  let mesh=new T.InstancedMesh(geo,material,n);mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);return mesh
@@ -155,6 +158,7 @@ async function init(){
  mesh.instanceMatrix=new T.InstancedBufferAttribute(new Float32Array((count+128)*16),16)
  mesh.instanceColor=new T.InstancedBufferAttribute(new Float32Array((count+128)*3).fill(1),3)
  mesh.geometry.setAttribute('lifeOpacity',new T.InstancedBufferAttribute(new Float32Array(count+128).fill(1),1))
+ mesh.geometry.setAttribute('lifePhenology',new T.InstancedBufferAttribute(new Float32Array((count+128)*4),4))
  }
  }
  dirty=true
@@ -162,7 +166,7 @@ async function init(){
  const instanceTint=new T.Color()
  function put(m,x,y,z,a,s,life){
   const i=m.count++;dummy.position.set(x,z,-y);dummy.rotation.set(0,a,0,'YXZ');dummy.scale.setScalar(s);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix)
-  if(life){instanceTint.setRGB(...life.tint);m.setColorAt(i,instanceTint);const opacity=m.geometry.getAttribute('lifeOpacity');if(opacity)opacity.setX(i,life.opacity)}
+  if(life){instanceTint.setRGB(...life.tint);m.setColorAt(i,instanceTint);const opacity=m.geometry.getAttribute('lifeOpacity');if(opacity)opacity.setX(i,life.opacity);const ph=m.geometry.getAttribute('lifePhenology');if(ph)ph.setXYZW(i,life.season??0,life.kind??-1,life.kind===undefined?0:1,life.age<CYCLE_MS?1:0)}
  }
  const meshes=()=>[...layers,...cards,...tops,...bark,...Object.values(models),pin]
  const frustum=new T.Frustum(),bounds=new T.Sphere(),viewMatrix=new T.Matrix4()
@@ -186,6 +190,7 @@ async function init(){
  const cutoff=ranges.map((r,k)=>r.sort((a,b)=>a-b)[budgets[k]-1]??nearLimit[k]**2)
 
  for(let m of meshes())m.count=0
+ fallCandidates=[]
  for(let arr of [visitors,native]){
  if((filter===1&&arr===native)||(filter===2&&arr===visitors))continue
  for(let p of arr){
@@ -196,12 +201,14 @@ async function init(){
  const tree=trees.indexOf(k),h=heightOf[k]
  bounds.center.set(x,z+h*s*.5,-y);bounds.radius=h*s*.95+(tree<0?.6:1)
  if(!frustum.intersectsSphere(bounds))continue
+ if(arr===visitors&&life.kind!==undefined&&life.season>.60)fallCandidates.push({p,life,dist})
  const delta=dist+Math.max(0,eye.y-h)**2
  const close=delta<=cutoff[k]&&nearbyParts[k][0].count<budgets[k]
  for(const part of close?nearbyParts[k]:farParts[k])put(part,x,y,z,a,s,life)
  if(tree>=0&&close&&delta<19)put(fineParts[tree],x,y,z,a,s,life)
  }}
- nearby();for(let m of meshes()){m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;const opacity=m.geometry.getAttribute('lifeOpacity');if(opacity)opacity.needsUpdate=true}
+ fallCandidates.sort((a,b)=>a.dist-b.dist);fallCandidates.length=Math.min(32,fallCandidates.length)
+ nearby();for(let m of meshes()){m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;const opacity=m.geometry.getAttribute('lifeOpacity');if(opacity)opacity.needsUpdate=true;const ph=m.geometry.getAttribute('lifePhenology');if(ph)ph.needsUpdate=true}
  }
  let projection=false,revision=-1,lastFocus=null,nextSlide=0
  function focusRecord(g){
@@ -457,8 +464,9 @@ async function init(){
  let ground=new T.Mesh(new T.PlaneGeometry(400,400),new T.MeshLambertMaterial({map}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground)
  if(gl.isWebGLRenderer){
  const library=specimens(T),distant=specimens(T,true)
+ leafFall=createLeafFall(T,scene,library)
  function part(g,material,capacity=32){
- const m=layer(g,material,capacity);g.setAttribute('lifeOpacity',new T.InstancedBufferAttribute(new Float32Array(capacity).fill(1),1));m.castShadow=m.receiveShadow=true;layers.push(m);return m
+ const m=layer(g,material,capacity);g.setAttribute('lifeOpacity',new T.InstancedBufferAttribute(new Float32Array(capacity).fill(1),1));g.setAttribute('lifePhenology',new T.InstancedBufferAttribute(new Float32Array(capacity*4),4));m.castShadow=m.receiveShadow=true;layers.push(m);return m
  }
  const living=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,emissive:0x191600})
  const ivory=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,emissive:0x191a10})
@@ -472,12 +480,13 @@ async function init(){
  barkMat.vertexColors=true;barkMat.side=T.DoubleSide
  for(const stem of bark){stem.material=barkMat.clone();stem.material.vertexColors=false}
  trees.forEach((k,i)=>{
- const [trunk,foliage,twigs]=library.trees[i]
+ const [trunk,foliage,twigs,repro]=library.trees[i]
  const leaves=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true,alphaTest:.32,alphaToCoverage:true,emissive:0x111605})
  leaves.color.set(0x729e43)
  leafMaterials.push(leaves)
  farParts[k]=[part(distant.trees[i][0],barkMat,384),part(distant.trees[i][1],leaves,384)]
  nearbyParts[k]=[part(trunk,barkMat),part(foliage,leaves)]
+ if(repro.attributes.position.count){nearbyParts[k].push(part(repro,living));farParts[k].push(part(distant.trees[i][3],living,384))}
  fineParts.push(part(twigs,living))
  })
  // Bend from the anchored base in world space. All pieces of a plant share phase.
@@ -495,23 +504,77 @@ async function init(){
     windAttr[i]=speciesWind[k]*h*Math.min(1.1,h/height)
    }
    mesh.geometry.setAttribute('flex',new T.BufferAttribute(windAttr,1))
-   if(dynamicMaterials.has(mat))continue
-   dynamicMaterials.set(mat,true)
-   mat.customProgramCacheKey=()=> 'rinan-breeze-life-v2'
-   mat.onBeforeCompile=shader=>{
-    shader.uniforms.windTime=breeze
-    shader.uniforms.windPower=force
-    shader.vertexShader='uniform float windTime; uniform float windPower; attribute float flex; attribute float lifeOpacity; varying float vLifeOpacity;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
-      #include <begin_vertex>
-       vLifeOpacity=lifeOpacity;
-       vec2 baseXZ=instanceMatrix[3].xz;
-      float phase=dot(baseXZ,vec2(.78,.43))-windTime*1.38;
-      float sway=sin(phase)*.67+.26*sin(phase*1.86+.63*windTime)+.12*sin(windTime*3.8+dot(baseXZ,vec2(2.3,1.9)));
-      vec3 gust=vec3(sway,0.,.25*cos(phase*.84)+.25*sway);
-      transformed+=vec3(dot(instanceMatrix[0].xyz,gust),0.,dot(instanceMatrix[2].xyz,gust))*flex*windPower;
-     `)
-     shader.fragmentShader='varying float vLifeOpacity;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`#include <alphatest_fragment>\nif(vLifeOpacity<.999 && fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9898,78.233)))*43758.5453)>vLifeOpacity)discard;`)
+   // Give the shadow pass the very same organ deformation; fallen or unborn
+   // foliage must not cast a full mature shadow.
+   const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide,alphaTest:mat.alphaTest})
+   mesh.customDepthMaterial=depth
+   function install(material,isDepth=false){
+    material.customProgramCacheKey=()=> 'rinan-organ-v3-'+isDepth
+    material.onBeforeCompile=shader=>{
+     shader.uniforms.windTime=breeze;shader.uniforms.windPower=force
+     shader.vertexShader=`uniform float windTime; uniform float windPower;
+attribute float flex; attribute float lifeOpacity; attribute vec4 lifePhenology;
+attribute vec3 organOrigin;attribute vec4 organMeta;
+varying float vLifeOpacity;varying vec3 vOrganColor;varying float vOrganMix;
+${PHENOLOGY_GLSL}
+`+shader.vertexShader.replace('#include <begin_vertex>',`
+ #include <begin_vertex>
+ vLifeOpacity=lifeOpacity;vOrganColor=vec3(1.);vOrganMix=0.;
+ float season=lifePhenology.x,kind=lifePhenology.y,role=organMeta.x;
+ float grow=1.,wilt=0.,dropAt=2.;
+ if(lifePhenology.z>.5){
+  organState(kind,season,organMeta,grow,wilt,dropAt);
+  if(lifePhenology.w>.5&&((kind==5.&&role==1.)||(kind==1.&&(role==1.||role==3.)))){
+   // Existing plants retain perennial foliage, but a brand-new seed starts with buds.
+   grow*=smoothstep(0.,.04,season);
+  }
+  if(grow<.025||season>=dropAt)vLifeOpacity=0.;
+  vec3 delta=position-organOrigin;
+  if(kind==1.&&role==1.){
+   // Petiole rises first; the peltate blade unfurls from its attachment.
+   float stem=min(1.,grow*1.22);float blade=smoothstep(.22,1.,grow);
+   transformed=organOrigin*stem+vec3(delta.x*blade,delta.y*grow+.16*(1.-blade)*length(delta.xz),delta.z*blade);
+  }else if(kind==1.&&role==3.){
+   transformed=organOrigin+delta*min(1.,grow*1.22);
+  }else{
+   transformed=organOrigin+delta*grow;
+  }
+  if(role==1.||role==3.){
+   // Individual senescing blades curl/arch downward; trunks never wilt.
+   if(kind==1.){transformed.y-=wilt*.50*transformed.y;transformed.xz*=1.+wilt*.24;}
+   else if(kind==0.||kind==4.){transformed.y=max(.015,transformed.y*(1.-wilt*.30));transformed.xz*=1.+wilt*.38;}
+   else if(role==1.){transformed.y-=wilt*.16*grow*length(delta);}
+   vOrganColor=mix(vec3(.48,.80,.20),kind==1.?vec3(.76,.56,.095):vec3(.68,.36,.09),wilt);
+   vOrganMix=max(wilt*.85,(1.-smoothstep(.30,.95,grow))*.65);
+  }
+  if(role==2.&&kind==0.){
+   float ripe=smoothstep(.56,.76,season);
+   transformed.y+=length(delta.xz)*.68*(1.-ripe);
+   vOrganColor=mix(vec3(.25,.55,.12),vec3(.86,.62,.18),ripe);vOrganMix=.76;
+  }
+  if(role==2.&&kind==4.){vOrganColor=mix(vec3(.34,.52,.19),vec3(.94,.90,.76),smoothstep(.49,.61,season));vOrganMix=.72;}
+  if(role==5.&&kind==2.){vOrganColor=mix(vec3(.65,.19,.24),vec3(.45,.26,.12),wilt);vOrganMix=.76;}
+  if(role==3.&&kind!=1.){vOrganColor=vec3(.54,.38,.13);vOrganMix=.8*wilt;transformed.y*=1.-wilt*.1;}
+ }else if(role==5.)vLifeOpacity=0.; // native background: static, with no overlapping bloom/fruit seasons
+ vec2 baseXZ=instanceMatrix[3].xz;
+ float phase=dot(baseXZ,vec2(.78,.43))-windTime*1.38;
+ float sway=sin(phase)*.67+.26*sin(phase*1.86+.63*windTime)+.12*sin(windTime*3.8+dot(baseXZ,vec2(2.3,1.9)));
+ vec3 gust=vec3(sway,0.,.25*cos(phase*.84)+.25*sway);
+ transformed+=vec3(dot(instanceMatrix[0].xyz,gust),0.,dot(instanceMatrix[2].xyz,gust))*flex*windPower*grow;
+`)
+     shader.fragmentShader='varying float vLifeOpacity;varying vec3 vOrganColor;varying float vOrganMix;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`#include <alphatest_fragment>
+if(vLifeOpacity<.01)discard;
+if(vLifeOpacity<.999 && fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9898,78.233)))*43758.5453)>vLifeOpacity)discard;
+`)
+     if(!isDepth)shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.r,diffuseColor.g),diffuseColor.b)),vOrganMix);
+`)
     }
+   }
+   install(depth,true)
+   if(dynamicMaterials.has(mat))continue
+   dynamicMaterials.set(mat,true);install(mat)
+
   }
  }
  scene.remove(beetle)
@@ -599,7 +662,7 @@ async function init(){
        }
        leafTips.set(k,ids.sort((a,b)=>attr.position.getY(b)-attr.position.getY(a)).slice(0,k===1?2:5))
      }
-     const tips=leafTips.get(k),i=tips[Math.floor(Math.random()*tips.length)]
+     const life=visualFor(p);const valid=leafTips.get(k).filter(i=>{if(life.kind===undefined)return true;const state=organState(k,life.season,attr.organMeta.getX(i),attr.organMeta.getY(i),attr.organMeta.getZ(i));return state.visible&&state.grow>.98&&state.wilt<.04});const tips=valid.length?valid:leafTips.get(k),i=tips[Math.floor(Math.random()*tips.length)]
      pos.fromBufferAttribute(attr.position,i).multiplyScalar(s).applyAxisAngle(new T.Vector3(0,1,0),a)
      pos.add(new T.Vector3(x,z+.0011,-y))
      flex=attr.flex.getX(i)*s*s
@@ -647,7 +710,7 @@ async function init(){
      if(filter===1&&group===native||filter===2&&group===visitors)continue
      for(const p of group){
        const [id,x,y]=p,k=Math.floor(id/3)
-       if(trees.includes(k)||!visualFor(p).visible||visualFor(p).scale<.36)continue
+       if(trees.includes(k)||!visualFor(p).visible||visualFor(p).scale<.36||(visualFor(p).kind!==undefined&&(visualFor(p).season<.43||visualFor(p).season>.62)))continue
         const d=Math.hypot(x-eye.x,y+eye.z,.68*(heightOf[k]*currentScale(p)*.76-eye.y))
        const turn=shortest(yaw,Math.atan2(eye.x-x,eye.z+y))
        const cost=Math.abs(d-range)+.32*Math.abs(turn)+rand(0,.95)+(previousPlant===p?5:0)
@@ -860,7 +923,7 @@ async function init(){
  for(let k=0;k<6;k++)texture('botanical'+k,(tex,img)=>{for(let j=0;j<3;j++)hd[k*3+j]=img})
  return
  }
- leafMaterials.forEach((m,k)=>texture('crown'+k,tex=>{m.color.setScalar(1.12);m.map=tex;m.needsUpdate=true}))
+ leafMaterials.forEach((m,k)=>texture('crown'+k,tex=>{m.color.setScalar(1.12);m.map=tex;m.needsUpdate=true;for(const item of layers)if(item.material===m&&item.customDepthMaterial){item.customDepthMaterial.map=tex;item.customDepthMaterial.needsUpdate=true}}))
  texture('earth2',tex=>{const m=nearbyParts[1][0].material;m.map=tex;m.bumpMap=tex;m.bumpScale=.012;m.needsUpdate=true})
  texture('earth3',tex=>{tex.repeat.set(1,3);barkMat.color.setScalar(.68);barkMat.map=tex;barkMat.bumpMap=tex;barkMat.bumpScale=.09;barkMat.needsUpdate=true;for(const stem of bark){stem.material.map=tex;stem.material.needsUpdate=true}})
  for(let i=0;i<2;i++)texture('earth'+i,tex=>{
@@ -946,7 +1009,7 @@ async function init(){
    roam(rest>0?Math.min(1,elapsed):Math.min(.18,elapsed),breeze.value)
  }
  flightLens(elapsed,!!(a||b||up))
- if(windFrame&&!dirty)gl.render(scene,cam)
+ if(windFrame&&!dirty){leafFall?.update(fallCandidates,Math.max(0,t-lastLifeUpdate),reduced.matches);gl.render(scene,cam)}
  if(dirty){
  const altitude=T.MathUtils.clamp((eye.y-3)/21,0,1)
  scene.fog.density=.034-.024*altitude
@@ -968,7 +1031,7 @@ async function init(){
   Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,far:110});sun.shadow.camera.updateProjectionMatrix()
  sun.position.set(sx-22,38,z-20);sun.target.position.set(sx,0,z);sun.target.updateMatrixWorld();gl.shadowMap.needsUpdate=true
  }
- update();gl.render(scene,cam);dirty=false;window.forestShown()
+ update();leafFall?.update(fallCandidates,Math.max(0,t-lastLifeUpdate),reduced.matches);gl.render(scene,cam);dirty=false;window.forestShown()
  }
  overlay.draw(activeArrival?activeArrival.startAt+activeArrival.elapsed:now)
  requestAnimationFrame(draw)

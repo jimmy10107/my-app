@@ -1,4 +1,5 @@
 import { growthState } from './growth.js';
+import { stageFor, organState } from './phenology.js';
 
 // Preserve the original exhibition cycle, but let a newly landed seed germinate visibly in seconds.
 export const CYCLE_SECONDS = 18 * 60;
@@ -10,7 +11,7 @@ const STAGES = ['萌芽','幼苗','生長','成熟','凋零','休眠再生'];
 const clamp = (n,a=0,b=1)=>Math.max(a,Math.min(b,n));
 const smooth = n=>{const t=clamp(n);return t*t*(3-2*t)};
 
-export function plantVisual(createdAt, now, landAt) {
+export function plantVisual(createdAt, now, landAt, kind) {
   // A queued seed has a slot but must not appear before its light arrives.
   if (landAt === Infinity || (Number.isFinite(landAt) && now < landAt)) {
     return { visible:false, scale:.04, opacity:0, wilt:0, tint:[1,1,1], stage:'等待落地' };
@@ -20,6 +21,16 @@ export function plantVisual(createdAt, now, landAt) {
   const phase=age%CYCLE_MS;
   const fraction=phase/CYCLE_MS;
   const state=growthState(CYCLE_SECONDS,origin,now);
+  if(Number.isInteger(kind)&&kind>=0&&kind<6){
+    // New arrivals grow in seconds; seasonal organ timing is local to each planting.
+    const season=fraction+.052*smooth(age/GERMINATION_MS)*(1-smooth(fraction/.15));
+    const woody=kind===2||kind===3||kind===5;
+    const seedScale=.075+.245*smooth(age/GERMINATION_MS);
+    const size=age<GERMINATION_MS?seedScale:.32+.68*smooth((age-GERMINATION_MS)/(CYCLE_MS*.34));
+    const wilt=organState(kind,season,1,.1,.8).wilt;
+    return {visible:true,scale:size,opacity:1,wilt,tint:[1,1,1],season,kind,age,
+      stage:stageFor(kind,season),woody};
+  }
   const scale=phase<GERMINATION_MS
     ? .055+.225*smooth(phase/GERMINATION_MS)
     : phase<PHASE_MS

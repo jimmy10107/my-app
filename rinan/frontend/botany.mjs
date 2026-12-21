@@ -4,14 +4,16 @@ export function specimens(T,far=false){
  let seed=241227
  function rnd(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296}
  function shape(){
-  const pos=[],uv=[],rgb=[],ids=[]
+  const pos=[],uv=[],rgb=[],ids=[],origins=[],organs=[]
+  let anchor=V(0,0,0),meta=[0,0,0,0]
+  function organ(role,p,birth=0,rank=birth,extra=0){anchor=p;meta=[role,birth,rank,extra]}
   function grid(w,h,sample){
    if(far&&w!==5&&!(w===3&&h===3)){w=Math.max(1,Math.ceil(w*.37));h=Math.max(1,Math.ceil(h*.34))}
 
    const base=pos.length/3
    for(let y=0;y<=h;y++)for(let x=0;x<=w;x++){
     const a=x/w,b=y/h,[p,c,u=a,v=b]=sample(a,b)
-    pos.push(p.x,p.y,p.z);rgb.push(c.r,c.g,c.b);uv.push(u,v)
+    pos.push(p.x,p.y,p.z);rgb.push(c.r,c.g,c.b);uv.push(u,v);origins.push(anchor.x,anchor.y,anchor.z);organs.push(...meta)
     if(x&&y){const i=base+y*(w+1)+x;ids.push(i-w-2,i-1,i,i-w-2,i,i-w-1)}
    }
   }
@@ -34,10 +36,10 @@ export function specimens(T,far=false){
   }
   function finish(){
    const g=new T.BufferGeometry()
-   for(const [key,arr,size] of [['position',pos,3],['color',rgb,3],['uv',uv,2]])g.setAttribute(key,new T.Float32BufferAttribute(arr,size))
+   for(const [key,arr,size] of [['position',pos,3],['color',rgb,3],['uv',uv,2],['organOrigin',origins,3],['organMeta',organs,4]])g.setAttribute(key,new T.Float32BufferAttribute(arr,size))
    g.setIndex(ids);g.computeVertexNormals();return g
   }
-  return {grid,pipe,oval,finish}
+  return {grid,pipe,oval,organ,finish}
  }
  function meadow(wild){
   const m=shape(),H=wild?2.72:1.14,R=wild?.27:.115
@@ -46,6 +48,7 @@ export function specimens(T,far=false){
    const root=d.clone().multiplyScalar(R*rnd()),base=C(wild?0x38642c:0x637d23),tip=C(wild?0xacc056:0xdbc04c)
    const width=(far?1.55:1)*(.008+.009*rnd())*(wild?1.5:1)
    if(far&&i%2)continue
+   m.organ(1,root,i/(wild?82:62),i/(wild?82:62))
    m.grid(2,10,(u,t)=>{
     const q=2*u-1,w=width*pow(1-t,.64),p=root.clone().addScaledVector(d,spread*pow(t,1.54)+Math.abs(q)*w*.31).addScaledVector(side,q*w+.03*sin(t*3+i)*t)
     p.y=h*(t+.2*sin(PI*t))-.95*spread*pow(t,3)+q*w*sin(i+5*t)
@@ -55,14 +58,17 @@ export function specimens(T,far=false){
   for(let i=0;i<(wild?10:9);i++){
    const a=i*2.4,d=axis(a),side=axis(a+PI/2),h=H*(.72+rnd()*.26),r=R*(.55+1.25*rnd()),root=d.clone().multiplyScalar(.32*r)
    function stalk(t){return root.clone().addScaledVector(d,r*t*t).addScaledVector(up,t*h)}
+   m.organ(3,root,i/10,i/10)
    m.pipe([root,stalk(.46),stalk(.8),stalk(1)],[.005,.004,.003,.002],wild?0x90a95b:0xa89938,5)
    const start=stalk(1)
+   m.organ(2,start,i/10,i/10)
    if(wild){
     const plume=t=>start.clone().addScaledVector(up,.46*t).addScaledVector(d,.16*t*t)
     m.pipe([start,plume(.5),plume(1)],[.003,.002,.0006],0xdcc8ac,4)
     for(let j=0;j<100;j++){
      const t=rnd(),p=plume(t),dir=axis(2.4*j),len=(.04+.068*rnd())*(1-.54*t)
      if(far&&j%4)continue
+     m.organ(2,p,((i*7+j)%10)/10,((j*13+i)%99)/99,1)
      if(!far&&j%2===0){
       for(let n=0;n<3;n++){
        const tuft=axis(j*2.4+n*.28)
@@ -76,6 +82,7 @@ export function specimens(T,far=false){
     m.pipe(Array.from({length:8},(_,j)=>pan(j/7)),Array(8).fill(.0019),0xc9a04a,4)
     for(let j=0;j<10;j++){
      const t=(j+1)/11,p=pan(t),end=pan(t+.08).addScaledVector(side,(j%2?1:-1)*(.012+.022*rnd())).addScaledVector(up,-.048)
+     m.organ(2,start,i/10,((j*7+i)%99)/99,1)
      if(far){m.oval(p.clone().lerp(end,.6),.010,.026,.009,0xffd578,8,5);continue}
      m.pipe([p,end],[.001,.0006],0xd1ae52,3)
      for(let b=0;b<5;b++){
@@ -90,8 +97,11 @@ export function specimens(T,far=false){
  function taro(){
   const leaves=shape(),stems=shape()
   for(let i=0;i<9;i++){
-   const a=i*2.4,d=axis(a),s=axis(a+PI/2),h=.64+.62*rnd(),L=.56+.28*rnd(),r=.88-.48*h
+   const a=i*2.4,d=axis(a),s=axis(a+PI/2),h=.64+.40*(i/8)+.22*rnd(),L=.58+.18*(1-i/8)+.10*rnd(),r=.88-.48*h
    const p=d.clone().multiplyScalar(r).addScaledVector(up,h)
+   // Outer, long-lived leaves age first; replacement inner leaves emerge later.
+   const birth=i/8,rank=1-birth
+   stems.organ(3,V(0,0,0),birth,rank)
    stems.pipe([d.clone().multiplyScalar(.04),p.clone().multiplyScalar(.42).addScaledVector(d,-.087),p.clone().multiplyScalar(.81).addScaledVector(d,-.066),p],[.025,.018,.013,.009],i%3?0x92aa50:0x83664d,10)
    function leaf(t,q){
     const w=.39*L*pow(Math.max(0,sin(PI*pow(t,.77))),.68),u=Math.abs(q)
@@ -99,7 +109,9 @@ export function specimens(T,far=false){
     pt.y+=L*(.18*sin(PI*t)-(.17+.034*(i%4))*t-.079+.084*u*u+.013*u*sin(23*t+i)+.07*q*sin(i*2.3+t*2.1))
     return pt
    }
+   leaves.organ(1,p,birth,rank)
    leaves.grid(14,24,(u,t)=>[leaf(t,u*2-1),new T.Color(.46,.71,.56).multiplyScalar(.82+.14*sin(i)+.17*t),u,1-t])
+   stems.organ(1,p,birth,rank)
    if(!far)for(const side of [-1,1])for(let j=0;j<5;j++){
     const t=.17+j*.142,points=[0,.35,.7,.94].map(u=>leaf(t+u*(.15-.014*j),side*u).addScaledVector(up,.001))
     stems.pipe(points,[.002,.0015,.00085,.0002],0xacbe67,3)
@@ -108,7 +120,7 @@ export function specimens(T,far=false){
   return [leaves.finish(),stems.finish()]
  }
  function tree(k){
-  const wood=shape(),tips=shape(),clusters=shape(),pine=k===5,h=k===2?7:k===3?6:9
+  const wood=shape(),tips=shape(),clusters=shape(),repro=shape(),pine=k===5,h=k===2?7:k===3?6:9
   const trunk=t=>V(.19*sin(4*t)*t,h*t,.16*sin(t*6+.2)*t)
   const points=[0,.045,.13,.27,.42,.57,.73,.86,.96]
   wood.pipe(points.map(trunk),[.28,.19,.162,.141,.104,.078,.048,.019,.006],0xd4bea3,13)
@@ -129,6 +141,8 @@ export function specimens(T,far=false){
     const shade=.74+.39*rnd()
     // Vary the silhouette and incline outer branches independently of the trunk.
     const lean=.36*sin(i*4.7+q*1.41),sag=pine?1.26:.62
+    const birth=((i*7+q+1)%17)/16,rank=((i*11+q+1)%17)/16
+    clusters.organ(1,tip,birth,rank,1)
     clusters.grid(far?3:5,far?3:5,(u,v)=>{
      const x=u*2-1,z=v*2-1
      const p=tip.clone().addScaledVector(d,x*radius).addScaledVector(s,z*radius)
@@ -146,10 +160,37 @@ export function specimens(T,far=false){
       return [p,new T.Color(tone*(k===2?1.18:.91),tone,tone*(pine?1.05:.82))]
      })
     }
+    // Actual separate flower panicles and papery capsules on rain tree; native trees
+    // omit visitor-season reproductive geometry. Sparse cones on casuarina.
+    if(k===2&&q!==0&&i%2===0){
+     const center=tip.clone().addScaledVector(up,.25)
+     const head=center.clone().addScaledVector(up,.55)
+     repro.organ(4,tip,birth,rank)
+     repro.pipe([tip,center,head],[.008,.005,.002],0x837548,4)
+     for(let b=0;b<(far?8:16);b++){
+      const t=b/(far?8:16),at=center.clone().lerp(head,t),off=axis(2.4*b)
+      const flower=at.clone().addScaledVector(off,.18*(1-t)+.025)
+      repro.pipe([at,flower],[.002,.001],0xa5833b,3)
+      repro.oval(flower,.032,.025,.032,0xffd74a,5,3)
+     }
+     repro.organ(5,tip,birth,rank)
+     repro.pipe([tip,center,head],[.009,.006,.002],0x976e49,4)
+     for(let b=0;b<(far?5:10);b++){
+      const t=b/(far?5:10),p=center.clone().lerp(head,t).addScaledVector(axis(2.4*b),.18*(1-t)+.04)
+      // Three-sided inflated papery capsules, not round berries.
+      repro.grid(6,5,(u,v)=>{const a=u*2*PI,r=.058*sin(v*PI)*(.76+.24*cos(a*3));return [p.clone().add(V(r*cos(a),.105*(v-.5),r*sin(a))),C(0xe78c85).lerp(C(0xfbdca4),v*.4)]})
+     }
+    }
+    if(k===5&&q===0&&i%3===0){
+     repro.organ(5,tip,birth,rank)
+     repro.oval(tip.clone().addScaledVector(up,.08),.065,.085,.065,0x926b49,8,5)
+    }
     for(let j=0;j<(pine?22:13);j++){
      const ang=2.4*j,dir=axis(ang),cross=axis(ang+PI/2),L=(pine?1.55:.59)*(.56+rnd()*.5)
      const base=tip.clone().addScaledVector(dir,rnd()*.42)
      if(far)continue
+     const leafBirth=((i*7+j*3+q+1)%31)/30,leafRank=((i*11+j*5+q+1)%37)/36
+     tips.organ(1,base,leafBirth,leafRank)
      if(pine){
       tips.grid(1,5,(u,t)=>[base.clone().addScaledVector(dir,.38*t+.16*sin(t*PI)).addScaledVector(up,-L*t*t).addScaledVector(cross,.045*(u-.5)*(1-t)),C(0x214f39).lerp(C(0x809451),t*.72)])
      }else{
@@ -157,23 +198,19 @@ export function specimens(T,far=false){
       tips.pipe([base,sprig(.5),sprig(1)],[.006,.003,.001],0x846944,3)
       for(let b=0;b<4;b++){
        const start=sprig(.3+b*.21),side=b%2?1:-1
-       tips.grid(2,2,(u,t)=>[start.clone().addScaledVector(dir,.12*t).addScaledVector(cross,side*.14*t+(u-.5)*.125*sin(t*PI)).addScaledVector(up,.036*sin(PI*t)-.074*t+.017*Math.abs(u-.5)),C(k===2?0x608929:0x36682a).lerp(C(0x98b549),.24*t+.24*u)])
+       tips.organ(1,start,leafBirth,leafRank)
+       // Rain tree: paired ovate leaflets. Mulberry: irregular broad/lobed leaves.
+       tips.grid(k===3?6:3,k===3?7:4,(u,t)=>{
+        const edge=sin(t*PI)*(k===3?1-.42*pow(Math.abs(sin(t*PI*3)),5)*(b%3!==0?1:0):1)
+        return [start.clone().addScaledVector(dir,(k===3?.19:.12)*t).addScaledVector(cross,side*(k===3?.19:.14)*t+(u-.5)*(k===3?.29:.125)*edge).addScaledVector(up,.036*sin(PI*t)-.074*t+.017*Math.abs(u-.5)*edge),C(k===2?0x608929:0x36682a).lerp(C(0x98b549),.24*t+.24*u)]
+       })
       }
-      if(k===2&&j===0){
-       const base=sprig(.65),head=base.clone().addScaledVector(up,.36)
-       tips.pipe([base,head],[.006,.001],0xad6637,4)
-       for(let b=0;b<13;b++){
-        const t=b/13,at=base.clone().lerp(head,t),off=axis(2.4*b)
-        const pod=at.clone().addScaledVector(off,.12*(1-t)+.013).addScaledVector(up,.035)
-        tips.pipe([at,pod],[.002,.001],0xbd7042,3)
-        tips.oval(pod,.022,.034,.025,b%3?0xf6ac36:0xd95b41,5,3)
-       }
-      }
+
      }
     }
    }
   }
-  return [wood.finish(),clusters.finish(),tips.finish()]
+  return [wood.finish(),clusters.finish(),tips.finish(),repro.finish()]
  }
  function ladybird(){
   const shell=shape(),dark=shape(),cream=shape(),black=0x121219
