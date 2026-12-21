@@ -17,7 +17,7 @@ section #filter{margin:0;min-height:44px;max-width:40vw;font-size:13px;padding:0
 aside{
   right:calc(var(--gutter) + env(safe-area-inset-right,0px));
   width:max-content;max-width:44vw;display:flex;align-items:stretch;gap:6px;
-  max-height:max(44px,calc(100dvh - var(--hud-top) - var(--hud-bottom) - 62px));
+  max-height:max(44px,calc(100dvh - var(--hud-top) - var(--hud-bottom) - 122px));
   overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;touch-action:pan-y;
 }
 aside :is(button,select){min-width:0;max-width:100%;min-height:44px;font-size:13px;padding:0 12px;white-space:normal;overflow-wrap:anywhere}
@@ -41,7 +41,7 @@ footer{
   min-width:0;max-width:none;margin:0 auto;border-radius:16px;padding:10px 14px;
   text-align:center;overflow:hidden;background:#10291fee;z-index:3
 }
-#who{font-size:clamp(17px,2vw,24px);line-height:1.25;margin:4px 0;white-space:nowrap;text-overflow:ellipsis}
+#who{font-size:clamp(17px,2vw,24px);line-height:1.25;margin:4px 0;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;text-overflow:ellipsis}
 #distance{font-size:13px;line-height:1.3;letter-spacing:.03em}
 #words{font-size:14px;line-height:1.45}
 #track{font-size:13px;line-height:1.4}
@@ -59,13 +59,22 @@ dialog{max-height:calc(100dvh - 2*var(--gutter));overflow:auto;touch-action:pan-
 @media(max-height:540px){
   #encounter,body.showcase #encounter{padding:7px 12px}
   #words{display:none}
-  #who{font-size:18px;line-height:1.2;margin:3px 0}
+  #who{font-size:18px;line-height:1.2;margin:3px 0;white-space:nowrap;display:block;overflow:hidden;text-overflow:ellipsis}
   #distance,#track{font-size:12px}
   #dots span{display:none}
   aside{gap:4px;max-width:46vw}
-  aside:is(.open){max-height:max(44px,calc(100dvh - var(--hud-top) - var(--hud-bottom) - 8px))}
+  aside:is(.open){max-height:max(44px,calc(100dvh - var(--hud-top) - var(--hud-bottom) - 100px))}
 }
-@media(max-height:460px) and (min-width:761px){
-  aside{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:min(300px,43vw)}
+@media(max-height:460px){
+  aside{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:min(250px,45vw);
+    max-height:max(44px,calc(100dvh - var(--hud-top) - var(--hud-bottom) - 100px))}
+  #options{display:block;order:-1}
+  aside:not(.open)>:is(#home,#full,label,#pov,#takeoff){display:none!important}
+  body.locked :is(section,aside){display:none!important}
 }
 @media(max-width:360px){aside{max-width:43vw}aside :is(button,select){font-size:12px;padding:0 7px} #filter{font-size:12px!important;padding:0 8px!important}}
+/* A short horizontal screen cannot fit a 3-button vertical stack above the QR strip. */
+@media(max-height:500px){
+  #height{top:var(--hud-top);transform:none;display:flex;flex-direction:row}
+  #height button+button{border-top:0;border-left:1px solid #fff5}
+}
