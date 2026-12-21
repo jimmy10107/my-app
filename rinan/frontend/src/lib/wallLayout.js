@@ -20,7 +20,7 @@ export function computeWallLayout({width,height,topBar,details,join,ticker,inter
   return {
     top:Math.min(top,Math.max(0,height-44)),
     bottom:Math.min(bottom,Math.max(0,height-44)),
-    left,right,panelOpen:Boolean(panelOpen),
+    left,right,safeLeft,safeRight,safeBottom,panelOpen:Boolean(panelOpen),
     blocked:[topBar,details,join,ticker].filter(Boolean).map(r=>({
       left:Math.max(0,r.left),top:Math.max(0,r.top),
       right:Math.min(width,r.right),bottom:Math.min(height,r.bottom)

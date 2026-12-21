@@ -5,6 +5,7 @@ import { ArrivalOverlay, GO_MS } from './src/three/arrivalOverlay.js'
 import { plantVisual, freshArrivalIds, advanceArrivalTime, ARRIVAL_HOLD_MS, CYCLE_MS } from './src/three/forestLifecycle.js'
 import { createLeafFall } from './src/three/leafFall.js'
 import { organState, PHENOLOGY_GLSL } from './src/three/phenology.js'
+import { projectModelBounds, fallbackBugBounds, findEncounterPlacement, overlaps } from './src/three/encounterLayout.js'
 const $=id=>document.getElementById(id)
 async function init(){
  window.phase('正在啟動 3D 畫面…')
@@ -60,9 +61,9 @@ async function init(){
  }
  ctx.globalAlpha=1;ctx.filter='none'
  const haze=ctx.createRadialGradient(W*.28,H*.11,0,W*.28,H*.11,W*.55);haze.addColorStop(0,'#ffedb582');haze.addColorStop(1,'#ffe19000');ctx.fillStyle=haze;ctx.fillRect(0,0,W,H)
- if(fly&&!first){
-   const ratio=Math.tan(perchFov*Math.PI/360)/Math.tan(cam.fov*Math.PI/360)
-   ctx.drawImage(bug,W*.5-30.6*ratio,H*.5+(H*.1+6.3)*ratio,61.2*ratio,71.4*ratio)
+ if(fly&&!first&&!motion){
+   const r=fallbackBugBounds(W,H,cam.fov,perchFov)
+   ctx.drawImage(bug,r.left,r.top,r.right-r.left,r.bottom-r.top)
  }
  }}
  }
@@ -916,10 +917,69 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
  $('who').textContent=row.name+' 種下的'+labels[row.k]
  $('words').textContent=row.note
  $('distance').textContent=range.toFixed(1)+' 公尺 · '+(lifeById.get(row.id)?.stage||'成熟')
+ $('encounter').setAttribute('aria-label',[$('who').textContent,$('distance').textContent,row.note,$('track').textContent].filter(Boolean).join('，'))
  $('target').style.left=(50+50*u)+'%';$('target').style.top=(50-50*v)+'%'
  put(pin,x,y,h,0,Math.min(1,range*.25))
  }
  }
+ // Chase-view HUD is positioned from the actual projected beetle mesh, not
+ // an estimated bottom strip. Parent and iframe controls share CSS-pixel bounds.
+ let encounterKey=''
+ const encounter=$('encounter'),targetMarker=$('target')
+ function domRect(el,ignoreVisibility=false){
+   if(!el||el.hidden||!el.getClientRects().length||(!ignoreVisibility&&getComputedStyle(el).visibility==='hidden'))return null
+   const {left,top,right,bottom}=el.getBoundingClientRect()
+   return right>left&&bottom>top?{left,top,right,bottom}:null
+ }
+ function resetChaseHUD(){
+   if(encounter.classList.contains('beetle-layout')){
+     encounter.classList.remove('beetle-layout','beetle-compact','beetle-icon','beetle-no-space')
+     for(const key of ['x','y','w'])encounter.style.removeProperty('--encounter-'+key)
+     delete encounter.dataset.beetleBounds;delete encounter.dataset.placement
+   }
+   targetMarker.classList.remove('beetle-occluded');encounterKey=''
+ }
+ function placeChaseHUD(){
+   if(!fly||first||motion||overview||projection||hudLayout.panelOpen||encounter.hidden){resetChaseHUD();return}
+   const W=innerWidth,H=innerHeight
+   const model=gl.isWebGLRenderer?projectModelBounds(beetle,cam,W,H):fallbackBugBounds(W,H,cam.fov,perchFov)
+   if(!model){resetChaseHUD();return}
+   const marker=domRect(targetMarker,true)
+   const occluded=overlaps(marker,model,9)
+   targetMarker.classList.toggle('beetle-occluded',occluded)
+   const controls=[...hudLayout.blocked,...[$('filter'),document.querySelector('aside'),$('joy'),$('lift')].map(el=>domRect(el)).filter(Boolean)]
+   if(marker&&!occluded)controls.push(marker)
+   if(hudLayout.safeLeft>0)controls.push({left:0,top:0,right:hudLayout.safeLeft,bottom:H})
+   if(hudLayout.safeRight>0)controls.push({left:W-hudLayout.safeRight,top:0,right:W,bottom:H})
+   if(hudLayout.safeBottom>0)controls.push({left:0,top:H-hudLayout.safeBottom,right:W,bottom:H})
+   const key=JSON.stringify([W,H,model,controls,$('who').textContent,$('words').textContent,$('distance').textContent,$('track').textContent,document.body.classList.contains('locked')],(k,v)=>typeof v==='number'?Math.round(v*2)/2:v)
+   if(key===encounterKey)return
+   encounterKey=key
+   encounter.dataset.beetleBounds=JSON.stringify(model)
+   encounter.classList.add('beetle-layout')
+   encounter.classList.remove('beetle-no-space')
+   const margin=Math.max(8,Math.min(16,W*.012))
+   for(const [kind,desired] of [['full',400],['compact',250],['icon',56]]){
+     const width=Math.min(desired,W-2*margin)
+     if(width<44)continue
+     encounter.classList.toggle('beetle-compact',kind==='compact')
+     encounter.classList.toggle('beetle-icon',kind==='icon')
+     encounter.style.setProperty('--encounter-w',width+'px')
+     const height=encounter.getBoundingClientRect().height
+     if(!height){encounterKey='';continue}
+     const slot=findEncounterPlacement({width:W,height:H,model,blocked:controls,cardWidth:width,cardHeight:height,margin,gap:12})
+     if(!slot)continue
+     encounter.style.setProperty('--encounter-x',slot.left+'px')
+     encounter.style.setProperty('--encounter-y',slot.top+'px')
+     encounter.dataset.placement=kind
+     return
+   }
+   // Extremely constrained viewports: keep the model unobscured rather than
+   // force an overlapping card. Retry on the next layout/scene change.
+   encounter.dataset.placement='unavailable'
+   encounter.classList.add('beetle-no-space')
+ }
+ $('options').addEventListener('click',()=>{dirty=true})
  const hd=[]
  function loadDetails(){
  const texture=(file,done)=>{
@@ -1043,7 +1103,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
   Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,far:110});sun.shadow.camera.updateProjectionMatrix()
  sun.position.set(sx-22,38,z-20);sun.target.position.set(sx,0,z);sun.target.updateMatrixWorld();gl.shadowMap.needsUpdate=true
  }
- update();leafFall?.update(fallCandidates,Math.max(0,t-lastLifeUpdate),reduced.matches);gl.render(scene,cam);dirty=false;window.forestShown()
+ update();leafFall?.update(fallCandidates,Math.max(0,t-lastLifeUpdate),reduced.matches);gl.render(scene,cam);window.forestShown();placeChaseHUD();dirty=false
  }
  overlay.draw(activeArrival?activeArrival.startAt+activeArrival.elapsed:now)
  requestAnimationFrame(draw)

@@ -32,7 +32,7 @@ html,body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;touch-
 body.flying :is(#dots,#height,#encounter,#target,aside,footer,section){display:none!important}
 #orbit{font-size:16px!important}
 body.showcase #dots span{display:none}
-</style><link rel="stylesheet" href="./layout.css?v=responsive5"><body><script>
+</style><link rel="stylesheet" href="./layout.css?v=bugsafe6"><body><script>
 document.addEventListener('touchmove',e=>{if(e.cancelable&&!e.target.closest('dialog,select,input,aside'))e.preventDefault()},{capture:true,passive:false});
 </script><div id="height"><button id="lower" aria-label="降低空拍高度" title="拉近">＋</button><button id="orbit" aria-label="暫停環繞">Ⅱ</button><button id="higher" aria-label="提高空拍高度" title="拉遠">−</button></div><div id="dots"><div id="points"></div><span>上下左右滑動 · 點光點走近植物</span></div>
 <section><small>RINAN • COMMONS</small><h1 id="place">日南生根</h1><div id="stats"></div><div style="font-size:11px;margin:4px 0" id="status"></div><button id="filter">全部植栽</button><button id="join">種植與尋找</button></section>
@@ -55,5 +55,5 @@ window.forestShown=()=>{clearTimeout(window.deadline);banner.hidden=true;documen
 <h3>一個人種一株，慢慢長成一片森林</h3>
 <p>沿著田埂走，左手邊是水稻，右手邊是芋頭。穿過甜根子草，看看臺灣欒樹、構樹和木麻黃。切換成瓢蟲，就能沿著葉脈飛進林間。</p>
 <p>拖曳左下搖桿移動，在空白處滑動轉頭。靠近遊客植栽時，金色菱形會標出位置，並顯示種植者暱稱、植物與公開留言。每核准 1 株遊客植栽，森林就搭配 1 株原生生態植栽，兩者分開計數。植株位置是模擬的，開啟頁面時每 30 秒更新核准紀錄。</p><a href="https://www.rinancommons.com/exhibition/to-and-from/#living-wall" target="_blank" rel="noopener">回到《往返之間》展覽</a>
-</dialog><div id="target" hidden></div><div id="encounter" hidden role="button" tabindex="0"><div id="distance"></div><div id="who" dir="auto"></div><div id="words"></div><div id="track">定位這一株</div></div><footer><div role="group" aria-label="拖曳搖桿行走，或使用鍵盤方向鍵" id="joy"><div id="stick"></div></div><div id="hint">拖曳看四周 · 搖桿或方向鍵移動</div><div id="lift" hidden><button data-k="e">升高</button><button data-k="q">降低</button></div></footer>
-<script defer src="./forest3.js?v=responsive5"></script></html>
+</dialog><div id="target" hidden></div><div id="encounter" hidden role="button" tabindex="0"><div id="distance"></div><div id="who" dir="auto"></div><div id="words"></div><div id="track">定位這一株</div><span id="encounter-short" aria-hidden="true">植物</span></div><footer><div role="group" aria-label="拖曳搖桿行走，或使用鍵盤方向鍵" id="joy"><div id="stick"></div></div><div id="hint">拖曳看四周 · 搖桿或方向鍵移動</div><div id="lift" hidden><button data-k="e">升高</button><button data-k="q">降低</button></div></footer>
+<script defer src="./forest3.js?v=bugsafe6"></script></html>

@@ -10,7 +10,7 @@
     "build": "npm run test:lifecycle && npm run build:forest && vite build",
     "preview": "vite preview",
     "build:forest": "esbuild forest-source.js --bundle --minify --format=iife --platform=browser --target=es2020 --outfile=public/forest/forest3.js",
-    "test:lifecycle": "node --test tests/forestLifecycle.test.js tests/wallLayout.test.js"
+    "test:lifecycle": "node --test tests/forestLifecycle.test.js tests/wallLayout.test.js tests/encounterLayout.test.js"
   },
   "dependencies": {
     "@line/liff": "^2.24.0",

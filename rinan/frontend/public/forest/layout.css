@@ -78,3 +78,19 @@ dialog{max-height:calc(100dvh - 2*var(--gutter));overflow:auto;touch-action:pan-
   #height{top:var(--hud-top);transform:none;display:flex;flex-direction:row}
   #height button+button{border-top:0;border-left:1px solid #fff5}
 }
+/* Chase view: the renderer chooses an unoccupied screen-space rectangle
+   using the beetle mesh's real projection and current control bounds. */
+#encounter-short{display:none}
+#encounter.beetle-layout{
+  left:var(--encounter-x,0px);top:var(--encounter-y,0px);right:auto;bottom:auto;
+  transform:none;width:var(--encounter-w);max-width:none;min-width:0;margin:0;
+  min-height:44px;box-sizing:border-box
+}
+#encounter.beetle-compact{padding:8px 10px}
+#encounter.beetle-compact #who{display:block;white-space:nowrap;font-size:16px;overflow:hidden;text-overflow:ellipsis}
+#encounter.beetle-compact #words,#encounter.beetle-compact #track{display:none}
+#encounter.beetle-icon{display:grid;place-items:center;padding:0;min-height:44px;border:1px solid #fff5}
+#encounter.beetle-icon > :not(#encounter-short){display:none!important}
+#encounter.beetle-icon #encounter-short{display:block;font-size:13px;font-weight:600}
+#encounter.beetle-no-space,#target.beetle-occluded{visibility:hidden;pointer-events:none}
+#encounter[hidden]{display:none!important}
