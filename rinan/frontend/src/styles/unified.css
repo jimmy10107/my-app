@@ -40,3 +40,29 @@ html.wall-active,html.wall-active body{overflow:hidden;overscroll-behavior:none;
 html.wall-active body{position:fixed;inset:0;width:100%;margin:0}
 .unified iframe,.unified .views,.unified .wall__header{touch-action:none;overscroll-behavior:none}
 .unified .plant-search__panel,.unified .story-card{overscroll-behavior:contain;touch-action:pan-y}
+
+/* 瓢蟲投影保留原本的掃碼入口；避開左下角搖桿及畫面中央的植栽資訊。 */
+.unified.view-bug .join-card{
+  bottom:calc(max(150px,16vh) + env(safe-area-inset-bottom,0px));
+  max-width:min(36vw,430px);
+}
+.unified.view-bug .join-card__qr{flex:0 0 auto}
+@media(min-width:701px) and (max-width:940px){
+  .unified.view-bug .join-card{flex-direction:column;gap:4px;max-width:160px;padding:8px}
+  .unified.view-bug .join-card__qr{width:max(104px,13vh);height:max(104px,13vh)}
+  .unified.view-bug .join-card__text{text-align:center}
+  .unified.view-bug .join-card__text strong{font-size:13px}
+  .unified.view-bug .join-card__hint,.unified.view-bug .join-card__eyebrow{display:none}
+}
+@media(max-height:540px) and (min-width:701px){
+  .unified.view-bug .join-card{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
+}
+@media(max-width:700px){
+  .unified.view-bug .join-card{
+    left:50%;right:auto;bottom:calc(64px + env(safe-area-inset-bottom,0px));
+    translate:-50% 0;width:max-content;max-width:calc(100vw - 190px);padding:4px;
+  }
+  .unified.view-bug .join-card__text{width:auto}
+  .unified.view-bug .join-card__text strong{display:none}
+  .unified.view-bug .join-card__link{white-space:nowrap;min-height:44px;display:flex;align-items:center}
+}

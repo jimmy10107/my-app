@@ -293,10 +293,8 @@ export function WallPage() {
         {view === 'wall' && <WordCloud words={cloudWords} />}
         <PlantSearch view={view} onView={switchMode} rows={rows ?? []} selectedEntry={locatedEntry} locating={locating}
           locationError={locationError} onLocate={row => locatePlant(row,true)} onClear={clearLocation} onReadStory={setStoryEntry} />
-        {display && <>
-        <JoinCard ref={cardRef} highlight={launching} />
-        <MessageTicker entries={tickerEntries} />
-        </>}
+        {(display || view === 'bug') && <JoinCard ref={cardRef} highlight={launching} />}
+        {display && <MessageTicker entries={tickerEntries} />}
         <BackgroundMusic />
       </div>
 
