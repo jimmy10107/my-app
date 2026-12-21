@@ -328,8 +328,19 @@ async function init(){
    orbitX=spot?spot[1]:0;orbitZ=spot?-spot[2]:-6
    selected=g?.id||null;placeOrbit()
  }
-  function receive(event){
- if(event.source!==parent||event.origin!==location.origin||event.data?.type!=='rinan-wall')return
+ let hudLayout={top:100,bottom:130,left:12,right:12,blocked:[],panelOpen:false}
+ function receive(event){
+ if(event.source!==parent||event.origin!==location.origin)return
+ if(event.data?.type==='rinan-wall-layout'){
+   const layout=event.data.layout
+   if(!layout||!['top','bottom','left','right'].every(key=>Number.isFinite(layout[key])))return
+   const root=document.documentElement
+   for(const side of ['top','bottom','left','right'])root.style.setProperty('--hud-'+side,Math.max(0,layout[side])+'px')
+   hudLayout={...layout,blocked:Array.isArray(layout.blocked)?layout.blocked:[]}
+   document.body.classList.toggle('ui-panel-open',Boolean(layout.panelOpen))
+   dirty=true;return
+ }
+ if(event.data?.type!=='rinan-wall')return
  const {rows,focus,offline,arrivalIds=[],joinOrigin}=event.data
  if(joinOrigin&&Number.isFinite(joinOrigin.x)&&Number.isFinite(joinOrigin.y))qrOrigin=joinOrigin;else qrOrigin=null
  const records=[],nums=types.map(()=>0),seen=new Set()
@@ -426,7 +437,8 @@ async function init(){
  const [,x,y]=spot,s=currentScale(spot)
  point.set(x,[1.2,1.28,1.65,1.63,2.45,1.6][g.k]*s,-y).project(cam)
  const u=(1+point.x)*innerWidth/2,v=(1-point.y)*innerHeight/2
- if(point.z>1||point.z< -1||u>innerWidth-82&&Math.abs(v-innerHeight*.5)<85||u<25||u>innerWidth-25||v<Math.max(130,innerHeight*.36)||v>innerHeight-(innerWidth<941?194:160))continue
+ if(point.z>1||point.z< -1||u>innerWidth-82&&Math.abs(v-innerHeight*.5)<85||u<25||u>innerWidth-25||v<Math.max(hudLayout.top+22,innerHeight*.28)||v>innerHeight-25)continue
+ if(hudLayout.blocked.some(r=>u+22>r.left&&u-22<r.right&&v+22>r.top&&v-22<r.bottom))continue
  if(placed.some(([a,b])=>Math.hypot(a-u,b-v)<(innerWidth<700?64:94)))continue
  const dot=existing.get(g.id)||document.createElement('button');existing.delete(g.id)
  dot.title=g.name+' 種下的'+labels[g.k];dot.setAttribute('aria-label',dot.title);dot.dataset.id=g.id
@@ -875,7 +887,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
  let dxJoy=0,dyJoy=0
  function joystick(e){
  const box=joy.getBoundingClientRect(),x=e.clientX-box.left-box.width/2,y=e.clientY-box.top-box.height/2
- const len=Math.max(36,Math.hypot(x,y));dxJoy=x/len;dyJoy=-y/len;stick.style.transform='translate('+dxJoy*34+'px,'+(-dyJoy*34)+'px)'
+ const radius=Math.max(16,(box.width-stick.offsetWidth)/2-4),len=Math.max(radius,Math.hypot(x,y));dxJoy=x/len;dyJoy=-y/len;stick.style.transform='translate('+dxJoy*radius+'px,'+(-dyJoy*radius)+'px)'
  }
  joy.onpointerdown=e=>{joy.setPointerCapture(e.pointerId);joystick(e)}
  joy.onpointermove=e=>{if(joy.hasPointerCapture(e.pointerId))joystick(e)}

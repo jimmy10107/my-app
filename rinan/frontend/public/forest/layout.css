@@ -1,0 +1,71 @@
+/* Keep all world-space UI within the measured parent HUD exclusions. */
+:root{
+  --gutter:clamp(8px,1.15vw,16px);
+  --joy-size:clamp(88px,12.8dvh,124px);
+  --hud-top:calc(100px + env(safe-area-inset-top,0px));
+  --hud-bottom:calc(max(94px,var(--joy-size)) + 2*var(--gutter) + env(safe-area-inset-bottom,0px));
+  --hud-left:var(--gutter);
+  --hud-right:var(--gutter);
+}
+html,body{touch-action:auto}
+canvas,#joy,#height button,#dots button{touch-action:none}
+section,aside,body.locked :is(section,aside){
+  top:var(--hud-top);padding:0;background:none;border:0;box-shadow:none;backdrop-filter:none
+}
+section{left:calc(var(--gutter) + env(safe-area-inset-left,0px));max-width:40vw}
+section #filter{margin:0;min-height:44px;max-width:40vw;font-size:13px;padding:0 12px}
+aside{
+  right:calc(var(--gutter) + env(safe-area-inset-right,0px));
+  width:max-content;max-width:44vw;display:flex;align-items:stretch;gap:6px;
+  max-height:max(44px,calc(100dvh - var(--hud-top) - var(--hud-bottom) - 62px));
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;touch-action:pan-y;
+}
+aside :is(button,select){min-width:0;max-width:100%;min-height:44px;font-size:13px;padding:0 12px;white-space:normal;overflow-wrap:anywhere}
+aside label{min-width:0;max-width:100%}
+aside #jump{min-width:0;width:100%;font-size:13px}
+aside label span{font-size:13px!important}
+#options{display:none}
+body:not(.overview):not(.showcase) aside{pointer-events:auto}
+footer{
+  left:0;right:0;width:auto;
+  bottom:calc(var(--gutter) + env(safe-area-inset-bottom,0px));padding:0 calc(var(--gutter) + env(safe-area-inset-right,0px)) 0 calc(var(--gutter) + env(safe-area-inset-left,0px));
+  align-items:flex-end;
+}
+#joy{width:var(--joy-size);height:var(--joy-size);flex:none}
+#stick{width:calc(var(--joy-size)*.44);height:calc(var(--joy-size)*.44);display:grid;place-items:center}
+#stick:after{margin:0;width:calc(var(--joy-size)*.095);height:calc(var(--joy-size)*.095)}
+#lift button{width:44px;min-height:44px;padding:0;margin:6px 0 0;font-size:12px}
+#encounter,body.showcase #encounter{
+  left:var(--hud-left);right:var(--hud-right);bottom:var(--hud-bottom);transform:none;
+  width:min(440px,calc(100vw - var(--hud-left) - var(--hud-right)));
+  min-width:0;max-width:none;margin:0 auto;border-radius:16px;padding:10px 14px;
+  text-align:center;overflow:hidden;background:#10291fee;z-index:3
+}
+#who{font-size:clamp(17px,2vw,24px);line-height:1.25;margin:4px 0;white-space:nowrap;text-overflow:ellipsis}
+#distance{font-size:13px;line-height:1.3;letter-spacing:.03em}
+#words{font-size:14px;line-height:1.45}
+#track{font-size:13px;line-height:1.4}
+#dots span{bottom:var(--hud-bottom);left:var(--hud-left);right:var(--hud-right);transform:none;width:max-content;max-width:calc(100vw - var(--hud-left) - var(--hud-right));margin:0 auto;white-space:normal;text-align:center}
+#height{right:calc(var(--gutter) + env(safe-area-inset-right,0px));top:clamp(calc(var(--hud-top) + 72px),50%,calc(100dvh - 80px))}
+#target{z-index:2}
+body.ui-panel-open :is(section,aside,footer,#height,#encounter,#target,#dots){visibility:hidden!important}
+dialog{max-height:calc(100dvh - 2*var(--gutter));overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
+@media(max-width:760px){
+  #options{display:block}
+  aside:not(.open)>:is(#home,#full,label){display:none!important}
+  #encounter,body.showcase #encounter{width:calc(100vw - var(--hud-left) - var(--hud-right));padding:8px 12px}
+  #dots span{display:none}
+}
+@media(max-height:540px){
+  #encounter,body.showcase #encounter{padding:7px 12px}
+  #words{display:none}
+  #who{font-size:18px;line-height:1.2;margin:3px 0}
+  #distance,#track{font-size:12px}
+  #dots span{display:none}
+  aside{gap:4px;max-width:46vw}
+  aside:is(.open){max-height:max(44px,calc(100dvh - var(--hud-top) - var(--hud-bottom) - 8px))}
+}
+@media(max-height:460px) and (min-width:761px){
+  aside{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:min(300px,43vw)}
+}
+@media(max-width:360px){aside{max-width:43vw}aside :is(button,select){font-size:12px;padding:0 7px} #filter{font-size:12px!important;padding:0 8px!important}}

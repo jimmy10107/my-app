@@ -1735,3 +1735,46 @@ textarea {
 }
 .wall__view-reset:focus-visible { outline: 2px solid #f0c27a; outline-offset: 2px; }
 @media (min-width: 701px) { .wall__gesture-hint { display: none; } }
+
+/* Responsive QA: long text, short landscape screens, touch targets and dialogs. */
+.page{width:100%;min-height:100svh;padding-left:max(1rem,env(safe-area-inset-left));padding-right:max(1rem,env(safe-area-inset-right));padding-bottom:calc(1.5rem + env(safe-area-inset-bottom,0px))}
+.page :is(input,textarea,select){max-width:100%;min-width:0}
+.page :is(h1,h2,p,blockquote,figcaption),.story-name,.story-body{overflow-wrap:anywhere}
+.page button,.page a.line-entry__open,.plant-share__actions>*{min-height:44px}
+.plant-picker{grid-template-columns:repeat(3,minmax(0,1fr))}
+.plant-picker__item{min-width:0}
+.plant-picker__meaning,.plant-picker__name{overflow-wrap:anywhere;text-align:center}
+.plant-picker__story-btn{min-width:44px}
+.nickname-field__option{min-height:44px;overflow-wrap:anywhere}
+.planted__actions{flex-wrap:wrap;justify-content:center;max-width:100%}
+.story-modal{padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px)}
+.story-card{max-height:calc(100dvh - max(16px,env(safe-area-inset-top,0px)));overscroll-behavior:contain}
+.story-close{width:44px;height:44px}
+.closeup-viewer__introbar{left:12px;right:64px;text-align:left}
+.closeup-viewer__range{height:24px;background:transparent;cursor:pointer}
+.closeup-viewer__range::-webkit-slider-runnable-track{height:5px;border-radius:99px;background:#817763}
+.closeup-viewer__range::-webkit-slider-thumb{width:22px;height:22px;margin-top:-8px}
+.closeup-viewer__range::-moz-range-track{height:5px;background:#817763;border-radius:99px}
+.closeup-viewer__range::-moz-range-thumb{width:22px;height:22px}
+.admin-page__header h1{min-width:0}
+.admin-page__stats>div{min-width:0;text-align:center;overflow-wrap:anywhere}
+.admin-page__item>div:first-child{min-width:0;overflow-wrap:anywhere}
+.admin-page__actions{flex-wrap:wrap;justify-content:flex-end}
+.admin-join__button{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+@media(max-width:420px){
+  .plant-picker{gap:8px}
+  .plant-picker__item{padding:6px 3px}
+  .admin-page__item{flex-direction:column;align-items:stretch}
+  .admin-page__actions{justify-content:flex-start}
+  .admin-page__stats{gap:8px}
+}
+@media(max-height:500px) and (orientation:landscape){
+  .story-card{max-height:calc(100dvh - 16px)}
+  .closeup-viewer{height:48dvh;min-height:170px}
+  .line-entry{justify-content:flex-start}
+}
+@media(prefers-reduced-motion:reduce){.join-card--pulse{transform:none}}
+
+/* Reserve the close-up slider's actual enlarged touch area. */
+.closeup-viewer canvas,.closeup-viewer__still{height:calc(100% - 4.5rem)}
+.closeup-viewer__hint,.closeup-viewer__tag{bottom:4.8rem}

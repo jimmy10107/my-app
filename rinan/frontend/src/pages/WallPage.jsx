@@ -10,6 +10,7 @@ import { JoinCard } from '../components/JoinCard.jsx';
 import { MessageTicker } from '../components/MessageTicker.jsx';
 import { BackgroundMusic } from '../components/BackgroundMusic.jsx';
 import { PlantSearch } from '../components/PlantSearch.jsx';
+import { computeWallLayout } from '../lib/wallLayout.js';
 import { linkedPlantingId } from '../lib/plantingLink.js';
 
 const WALL_LIMIT = 300;
@@ -28,6 +29,8 @@ export function WallPage() {
   const view = ['forest','bug','projection'].includes(requested) ? requested : 'wall';
   const display = view === 'wall' || view === 'projection';
   const frame = useRef(null);
+  const wallRef = useRef(null);
+  const topRef = useRef(null);
   useEffect(() => {
     const root = document.documentElement;
     root.classList.add('wall-active');
@@ -244,7 +247,42 @@ export function WallPage() {
     }, { replace: true });
   }
 
+  const sendLayout = useCallback(() => {
+    const root=wallRef.current,stage=frame.current?.getBoundingClientRect();
+    if(!root||!stage?.width||!stage.height)return;
+    const getBox=(el)=>{
+      if(!el||getComputedStyle(el).visibility==='hidden')return null;
+      const r=el.getBoundingClientRect();
+      return r.width&&r.height?{left:r.left-stage.left,top:r.top-stage.top,right:r.right-stage.left,bottom:r.bottom-stage.top}:null;
+    };
+    const topBar=getBox(topRef.current),details=getBox(root.querySelector('.plant-search__details'));
+    const join=getBox(cardRef.current),ticker=getBox(root.querySelector('.ticker'));
+    const panelOpen=Boolean(root.querySelector('.plant-search__panel, .story-card'));
+    const style=getComputedStyle(root);
+    const safe=side=>Math.max(0,parseFloat(style.getPropertyValue('--wall-safe-'+side))||0);
+    const safeBottom=safe('bottom'),safeLeft=safe('left'),safeRight=safe('right');
+    const layout=computeWallLayout({width:stage.width,height:stage.height,topBar,details,join,ticker,interactive:view==='bug'||view==='forest',panelOpen,safeBottom,safeLeft,safeRight});
+    root.style.setProperty('--wall-top-height', Math.ceil(topBar?.bottom??0)+'px');
+    root.style.setProperty('--wall-visible-height', Math.floor(window.visualViewport?.height??stage.height)+'px');
+    frame.current?.contentWindow?.postMessage({type:'rinan-wall-layout',layout},window.location.origin);
+  },[view]);
+  useEffect(()=>{
+    const root=wallRef.current;
+    if(!root)return;
+    let raf=0;
+    const queue=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(sendLayout)};
+    const observer=new ResizeObserver(queue);
+    const observe=()=>{[topRef.current,root.querySelector('.plant-search__details'),cardRef.current,root.querySelector('.ticker')].filter(Boolean).forEach(el=>observer.observe(el));queue()};
+    observe();
+    const mutation=new MutationObserver(observe);
+    mutation.observe(root,{childList:true,subtree:true});
+    window.addEventListener('resize',queue);
+    window.visualViewport?.addEventListener('resize',queue);
+    return ()=>{observer.disconnect();mutation.disconnect();cancelAnimationFrame(raf);window.removeEventListener('resize',queue);window.visualViewport?.removeEventListener('resize',queue)};
+  },[sendLayout]);
+
   const sendForest = useCallback(() => {
+    sendLayout();
     if (!rows || !frame.current) return;
     const approved = locatedEntry && !rows.some(r => r.id === locatedEntry.id) ? [...rows,locatedEntry].sort(byCreatedAt) : rows;
     // Send normalized QR centre to the 3D iframe, including the mobile tap card.
@@ -259,7 +297,7 @@ export function WallPage() {
       type: 'rinan-wall', rows: approved, focus: locatedEntry?.id ?? null, revision, view, offline,
       arrivalIds: [...freshIds], joinOrigin
     }, window.location.origin);
-  }, [rows, locatedEntry, revision, view, offline, freshIds]);
+  }, [rows, locatedEntry, revision, view, offline, freshIds, sendLayout]);
   useEffect(sendForest, [sendForest]);
   useEffect(() => {
     window.addEventListener('resize', sendForest);
@@ -285,10 +323,11 @@ export function WallPage() {
   const shownTotal = rows?.length ?? null;
 
   return (
-    <div className={'wall unified view-' + view}>
-      <iframe ref={frame} title="日南林間漫遊" src="/forest/index.html?v=phenology3" allowFullScreen
+    <div ref={wallRef} className={'wall unified view-' + view}>
+      <iframe ref={frame} title="日南林間漫遊" src="/forest/index.html?v=responsive4" allowFullScreen
         onLoad={sendForest} style={{position:'absolute',inset:0,width:'100%',height:'100%',border:0}} />
       <div className="wall__hud">
+        <div ref={topRef} className="wall__top">
         <header className="wall__header">
           <span className="wall__eyebrow">TO AND FROM｜往返．日南稻站</span>
           <h1><span className="wall__title-en">Grounded in Rinan</span><span>日南生根</span></h1>
@@ -303,12 +342,13 @@ export function WallPage() {
             {offline && <span className="wall__offline">連線不穩，重新連線中</span>}
           </p>
         </header>
-        {view === 'wall' && <WordCloud words={cloudWords} />}
         <PlantSearch view={view} onView={switchMode} rows={rows ?? []} selectedEntry={locatedEntry} locating={locating}
           locationError={locationError} onLocate={row => locatePlant(row,true)} onClear={clearLocation} onReadStory={setStoryEntry} />
+        <BackgroundMusic />
+        </div>
+        {view === 'wall' && <WordCloud words={cloudWords} />}
         {(display || view === 'bug') && <JoinCard ref={cardRef} highlight={launching} />}
         {display && <MessageTicker entries={tickerEntries} />}
-        <BackgroundMusic />
       </div>
 
       <StoryModal

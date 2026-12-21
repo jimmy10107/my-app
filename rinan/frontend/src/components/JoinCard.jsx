@@ -11,7 +11,7 @@ export const JoinCard = forwardRef(function JoinCard({ highlight }, ref) {
     let cancelled = false;
     QRCode.toString(JOIN_URL, {
       type: 'svg',
-      margin: 1,
+      margin: 4,
       errorCorrectionLevel: 'M',
       color: { dark: '#231F20', light: '#F6F2E8' },
     })

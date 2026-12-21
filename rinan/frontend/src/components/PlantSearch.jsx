@@ -61,8 +61,9 @@ export function PlantSearch({ view, onView, rows, selectedEntry, locating, locat
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6" /><path d="m15 15 6 6" /></svg>
         找我的植物
       </button>
+      <div className="plant-search__details">
       {open && (
-        <div className="plant-search__panel" id="plant-search-panel">
+        <div className="plant-search__panel" id="plant-search-panel" role="region" aria-label="植物搜尋結果">
           <div className="plant-search__heading"><strong>找回你種下的那一株</strong>
             <button type="button" onClick={close} aria-label="關閉植物搜尋">✕</button>
           </div>
@@ -103,6 +104,7 @@ export function PlantSearch({ view, onView, rows, selectedEntry, locating, locat
           }}>{copied ? '已複製' : '複製連結'}</button>
           <button type="button" onClick={onClear}>{view==='projection'?'繼續輪播':'解除定位'}</button></div>
       </div>}
+      </div>
     </section>
   );
 }
