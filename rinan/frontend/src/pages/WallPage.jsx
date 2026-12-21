@@ -247,11 +247,24 @@ export function WallPage() {
   const sendForest = useCallback(() => {
     if (!rows || !frame.current) return;
     const approved = locatedEntry && !rows.some(r => r.id === locatedEntry.id) ? [...rows,locatedEntry].sort(byCreatedAt) : rows;
+    // Send normalized QR centre to the 3D iframe, including the mobile tap card.
+    const imageBox = cardRef.current?.querySelector('.join-card__qr')?.getBoundingClientRect();
+    const box = imageBox?.width ? imageBox : cardRef.current?.getBoundingClientRect();
+    const stage = frame.current.getBoundingClientRect();
+    const joinOrigin = box?.width && stage.width && stage.height ? {
+      x: (box.left + box.width / 2 - stage.left) / stage.width,
+      y: (box.top + box.height / 2 - stage.top) / stage.height,
+    } : null;
     frame.current.contentWindow?.postMessage({
-      type: 'rinan-wall', rows: approved, focus: locatedEntry?.id ?? null, revision, view, offline
+      type: 'rinan-wall', rows: approved, focus: locatedEntry?.id ?? null, revision, view, offline,
+      arrivalIds: [...freshIds], joinOrigin
     }, window.location.origin);
-  }, [rows, locatedEntry, revision, view, offline]);
+  }, [rows, locatedEntry, revision, view, offline, freshIds]);
   useEffect(sendForest, [sendForest]);
+  useEffect(() => {
+    window.addEventListener('resize', sendForest);
+    return () => window.removeEventListener('resize', sendForest);
+  }, [sendForest]);
   useEffect(() => {
     function receive(event) {
       if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return;
@@ -273,7 +286,7 @@ export function WallPage() {
 
   return (
     <div className={'wall unified view-' + view}>
-      <iframe ref={frame} title="日南林間漫遊" src="/forest/index.html?v=lens12" allowFullScreen
+      <iframe ref={frame} title="日南林間漫遊" src="/forest/index.html?v=lifecycle2" allowFullScreen
         onLoad={sendForest} style={{position:'absolute',inset:0,width:'100%',height:'100%',border:0}} />
       <div className="wall__hud">
         <header className="wall__header">

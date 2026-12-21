@@ -1,6 +1,8 @@
 import {specimens} from './botany.mjs'
 import {gunzipSync} from 'three/addons/libs/fflate.module.js'
 import * as T from 'three'
+import { ArrivalOverlay, GO_MS } from './src/three/arrivalOverlay.js'
+import { plantVisual, freshArrivalIds, advanceArrivalTime, ARRIVAL_HOLD_MS } from './src/three/forestLifecycle.js'
 const $=id=>document.getElementById(id)
 async function init(){
  window.phase('正在啟動 3D 畫面…')
@@ -40,20 +42,21 @@ async function init(){
  let list=[]
  for(let arr of [visitors,native]){
  if(filter===1&&arr===native||filter===2&&arr===visitors)continue
- for(let [id,x,y,z,a,s] of arr){
+ for(let p of arr){
+ let [id,x,y,z,a,s]=p,life=visualFor(p);if(!life.visible)continue;s*=life.scale
  let [u,v,d,f]=screen(x,y,z),[,, , ,w,h]=data[labels[Math.floor(id/3)]+id%3]
  if(d<.25||d>(overview?145:50)||u+w*s*f/2<0||u-w*s*f/2>W)continue
- list.push([d,id,u,v,w*s*f,h*s*f,arr===visitors?screen(x,y,[1.2,1.28,1.65,1.63,2.45,1.6][Math.floor(id/3)]*s):null])
+ list.push([d,id,u,v,w*s*f,h*s*f,arr===visitors?screen(x,y,[1.2,1.28,1.65,1.63,2.45,1.6][Math.floor(id/3)]*s):null,life])
  }}
- for(let [d,id,u,v,w,h,marker] of list.sort((a,b)=>b[0]-a[0])){
+ for(let [d,id,u,v,w,h,marker,life] of list.sort((a,b)=>b[0]-a[0])){
  if(!pictures[id]&&!hd[id]){
  let pic=document.createElement('canvas');pic.width=128;pic.height=192
  pic.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(cards[id].material.map.image.data),128,192),0,0);pictures[id]=pic
  }
- ctx.globalAlpha=Math.max(.18,1-d/(overview?160:65));ctx.drawImage(hd[id]||pictures[id],u-w/2,v-h,w,h)
+ ctx.globalAlpha=Math.max(.18,1-d/(overview?160:65))*life.opacity;ctx.filter=life.wilt>0?`sepia(${life.wilt*.8}) saturate(${1-life.wilt*.6})`:'none';ctx.drawImage(hd[id]||pictures[id],u-w/2,v-h,w,h)
  if(false){ctx.globalAlpha=1;ctx.fillStyle='#ffbd38';ctx.beginPath();ctx.arc(marker[0],marker[1],6,0,7);ctx.fill()}
  }
- ctx.globalAlpha=1
+ ctx.globalAlpha=1;ctx.filter='none'
  const haze=ctx.createRadialGradient(W*.28,H*.11,0,W*.28,H*.11,W*.55);haze.addColorStop(0,'#ffedb582');haze.addColorStop(1,'#ffe19000');ctx.fillStyle=haze;ctx.fillRect(0,0,W,H)
  if(fly&&!first){
    const ratio=Math.tan(perchFov*Math.PI/360)/Math.tan(cam.fov*Math.PI/360)
@@ -63,6 +66,8 @@ async function init(){
  }
  document.body.append(gl.domElement)
  const c=gl.domElement
+ const arrivalCanvas=document.createElement('canvas');arrivalCanvas.id='arrival-light';arrivalCanvas.setAttribute('aria-hidden','true');Object.assign(arrivalCanvas.style,{position:'fixed',inset:'0',width:'100%',height:'100%',zIndex:'2',pointerEvents:'none'});document.body.append(arrivalCanvas)
+ const overlay=new ArrivalOverlay(arrivalCanvas);overlay.resize(innerWidth,innerHeight)
  c.addEventListener('webglcontextlost',()=>window.failForest('3D 畫面已中斷，請重新載入。'))
  gl.setPixelRatio(Math.min(Math.max(devicePixelRatio,1.25),2.6,Math.sqrt(4200000/(innerWidth*innerHeight))))
  scene.background=new T.Color(0xc4e3ea);scene.fog=new T.FogExp2(0xe0eaca,.039)
@@ -74,6 +79,12 @@ async function init(){
  const dummy=new T.Object3D(),mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
  const labels=['水稻','芋頭','臺灣欒樹','構樹','甜根子草','木麻黃'],types=['rice','taro','koelreuteria','broussonetia','miscanthus','casuarina']
  const cards=[],models={},details={},ready=[],slots=[],native=[],visitors=[]
+ const lifeById=new Map(),landAtById=new Map(),arrivalSeen=new Set(),arrivalQueue=[]
+ const neutralLife={scale:1,opacity:1,wilt:0,tint:[1,1,1],visible:true,stage:'成熟'}
+ let activeArrival=null,qrOrigin=null,lastLifeUpdate=-Infinity
+ function visualFor(p){const row=p.length>6?byType[Math.floor(p[0]/3)]?.[p[6]]:null;return row?lifeById.get(row.id)||neutralLife:neutralLife}
+ function currentScale(p){return p[5]*visualFor(p).scale}
+ function refreshLife(now){for(const row of guests??[])lifeById.set(row.id,plantVisual(row.createdAt,now,landAtById.get(row.id)));lastLifeUpdate=performance.now()}
  let filter=0
  function layer(geo,material,n){
  let mesh=new T.InstancedMesh(geo,material,n);mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);return mesh
@@ -135,19 +146,23 @@ async function init(){
  let j=i%64,t=Math.floor(i/64),a=i*2.399+k
  let [x,y]=[[-.77-.35*Math.floor(j/32)-t*.7,-5.8+j%32*.36],[.88+Math.floor(j/16)*.88+t*3.6,-5.8+j%16*.73],[-2.1-j%6*3.2,10.7+Math.floor(j/6)*2.47],[2.2+j%6*3.2,10.6+Math.floor(j/6)*2.5],[(i%2?-1:1)*(.84+Math.floor(j/16)*.45),6.2+Math.floor(j%16/2)*.51],[(i%2?-1:1)*(10.1+Math.floor(j/16)*2.2),-6+Math.floor(j%16/2)*2.13]][k]
  if(t){x=22*Math.sin(a*3);y=9+22*Math.cos(a*5)}
- visitors.push([k*3+i%3,x,y,0,a,.8+.11*Math.cos(i*9)])
+ visitors.push([k*3+i%3,x,y,0,a,.8+.11*Math.cos(i*9),i])
  }
  })
  for(let k=0;k<6;k++){
  const count=nums[k]+native.filter(p=>Math.floor(p[0]/3)===k).length
  for(const mesh of farParts[k]||[])if(mesh.instanceMatrix.count<count){
  mesh.instanceMatrix=new T.InstancedBufferAttribute(new Float32Array((count+128)*16),16)
+ mesh.instanceColor=new T.InstancedBufferAttribute(new Float32Array((count+128)*3).fill(1),3)
+ mesh.geometry.setAttribute('lifeOpacity',new T.InstancedBufferAttribute(new Float32Array(count+128).fill(1),1))
  }
  }
  dirty=true
  }
- function put(m,x,y,z,a,s){
- dummy.position.set(x,z,-y);dummy.rotation.set(0,a,0,'YXZ');dummy.scale.setScalar(s);dummy.updateMatrix();m.setMatrixAt(m.count++,dummy.matrix)
+ const instanceTint=new T.Color()
+ function put(m,x,y,z,a,s,life){
+  const i=m.count++;dummy.position.set(x,z,-y);dummy.rotation.set(0,a,0,'YXZ');dummy.scale.setScalar(s);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix)
+  if(life){instanceTint.setRGB(...life.tint);m.setColorAt(i,instanceTint);const opacity=m.geometry.getAttribute('lifeOpacity');if(opacity)opacity.setX(i,life.opacity)}
  }
  const meshes=()=>[...layers,...cards,...tops,...bark,...Object.values(models),pin]
  const frustum=new T.Frustum(),bounds=new T.Sphere(),viewMatrix=new T.Matrix4()
@@ -162,7 +177,8 @@ async function init(){
  if(gl.isWebGLRenderer&&eye.y<12){
  for(const arr of [visitors,native]){
  if((filter===1&&arr===native)||(filter===2&&arr===visitors))continue
- for(const [id,x,y] of arr){
+ for(const p of arr){
+ const [id,x,y]=p;if(!visualFor(p).visible)continue
  const k=Math.floor(id/3),dist=(x-eye.x)**2+(y+eye.z)**2+Math.max(0,eye.y-heightOf[k])**2
  if(dist<nearLimit[k]**2)ranges[k].push(dist)
  }}
@@ -172,7 +188,8 @@ async function init(){
  for(let m of meshes())m.count=0
  for(let arr of [visitors,native]){
  if((filter===1&&arr===native)||(filter===2&&arr===visitors))continue
- for(let [id,x,y,z,a,s] of arr){
+ for(let p of arr){
+ let [id,x,y,z,a,s]=p,life=visualFor(p);if(!life.visible)continue;s*=life.scale
  let k=Math.floor(id/3),dx=x-eye.x,dy=y+eye.z,dist=dx*dx+dy*dy
  if(eye.y<7&&dist>1650)continue
  if(!gl.isWebGLRenderer)continue
@@ -181,16 +198,16 @@ async function init(){
  if(!frustum.intersectsSphere(bounds))continue
  const delta=dist+Math.max(0,eye.y-h)**2
  const close=delta<=cutoff[k]&&nearbyParts[k][0].count<budgets[k]
- for(const part of close?nearbyParts[k]:farParts[k])put(part,x,y,z,a,s)
- if(tree>=0&&close&&delta<19)put(fineParts[tree],x,y,z,a,s)
+ for(const part of close?nearbyParts[k]:farParts[k])put(part,x,y,z,a,s,life)
+ if(tree>=0&&close&&delta<19)put(fineParts[tree],x,y,z,a,s,life)
  }}
- nearby();for(let m of meshes()){m.visible=m.count>0;m.instanceMatrix.needsUpdate=true}
+ nearby();for(let m of meshes()){m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;const opacity=m.geometry.getAttribute('lifeOpacity');if(opacity)opacity.needsUpdate=true}
  }
  let projection=false,revision=-1,lastFocus=null,nextSlide=0
  function focusRecord(g){
  const target=visitors.filter(v=>Math.floor(v[0]/3)===g.k)[g.index]
  if(!target)return
- const [,x,y,,,scale]=target
+ const [,x,y]=target,scale=currentScale(target)
  selected=g.id;mode(false);filter=1;$('filter').textContent='只看遊客植栽'
  const side=x<0?1:-1,dist=[1.35,1.5,3,3,1.8,3][g.k]
  eye.set(x+side*dist*.6,1.56,-y+dist*.8);yaw=Math.atan2(side*.6,.8);pitch=Math.atan2([1.2,1.28,1.65,1.63,2.45,1.6][g.k]*scale-1.56,dist)
@@ -306,20 +323,23 @@ async function init(){
  }
   function receive(event){
  if(event.source!==parent||event.origin!==location.origin||event.data?.type!=='rinan-wall')return
- const {rows,focus,offline}=event.data
+ const {rows,focus,offline,arrivalIds=[],joinOrigin}=event.data
+ if(joinOrigin&&Number.isFinite(joinOrigin.x)&&Number.isFinite(joinOrigin.y))qrOrigin=joinOrigin;else qrOrigin=null
  const records=[],nums=types.map(()=>0),seen=new Set()
- for(let row of rows){let k=types.indexOf(row.plant_type);if(k<0||seen.has(row.id))continue;seen.add(row.id);records.push({id:row.id,k,index:nums[k]++,name:row.display_name||"日南的一位朋友",note:row.message||""})}
+ for(let row of rows){let k=types.indexOf(row.plant_type);if(k<0||seen.has(row.id))continue;seen.add(row.id);records.push({id:row.id,k,index:nums[k]++,name:row.display_name||"日南的一位朋友",note:row.message||"",createdAt:Date.parse(row.created_at)})}
  const prev=view,changed=prev!==event.data.view
  view=event.data.view;projection=view==='projection'
  document.body.classList.toggle('showcase',projection)
 
  document.body.classList.toggle('locked',!!focus)
  const newest=records.at(-1)
- const fresh=guests&&newest&&newest.id!==guests.at(-1)?.id&&!guests.some(g=>g.id===newest.id)
+ 
 
  const old=guests?.find(r=>r.id===focus),g=records.find(r=>r.id===focus)
  guests=records;byType=types.map((t,k)=>records.filter(r=>r.k===k))
- apply(nums,offline?'連線不穩，保留上次同步':'已同步 · 靠近看種植者')
+ for(const id of lifeById.keys())if(!seen.has(id)){lifeById.delete(id);landAtById.delete(id);arrivalSeen.delete(id);overlay.cancel(id);for(let i=arrivalQueue.length-1;i>=0;i--)if(arrivalQueue[i]===id)arrivalQueue.splice(i,1);if(activeArrival?.id===id)activeArrival=null}
+ for(const id of freshArrivalIds(arrivalIds,seen,arrivalSeen)){arrivalQueue.push(id);landAtById.set(id,Infinity)}
+ refreshLife(Date.now());apply(nums,offline?'連線不穩，保留上次同步':'已同步 · 靠近看種植者')
  if(changed||lastFocus!==focus||revision!==event.data.revision||old?.index!==g?.index||old?.k!==g?.k){
  const start=snapshot(),wasHigh=overview
  aerial(view==='wall')
@@ -338,7 +358,7 @@ async function init(){
  focusRecord(g)
  if(view==='bug'){
  const target=visitors.filter(v=>Math.floor(v[0]/3)===g.k)[g.index]
- const h=[1.2,1.28,1.65,1.63,2.45,1.6][g.k]*target[5]
+ const h=[1.2,1.28,1.65,1.63,2.45,1.6][g.k]*currentScale(target)
  mode(true);eye.set(target[1]+Math.sin(yaw)*.37,h+.09,-target[2]+Math.cos(yaw)*.37);pitch=-.24
  }
  }else if(changed){
@@ -350,19 +370,53 @@ async function init(){
  }
  if(projection&&!focus&&!records.length){walk=null;stepOffset=0;selected=null}
  if(projection&&!focus&&records.length&&((walk&&!seen.has(walk.id))||(!walk&&!seen.has(selected))))stopAt(newest,performance.now())
- if(fresh&&overview&&!focus&&!projection&&!motion){
- const from=snapshot();overviewPose(newest);flyFrom(from);arrival={id:newest.id,t:performance.now()+(motion?3200:0)}
+ dirty=true
  }
-  dirty=true
+ function spotFor(g){return visitors.find(p=>Math.floor(p[0]/3)===g.k&&p[6]===g.index)}
+ function arrivalTarget(id){
+   const g=guests?.find(r=>r.id===id),spot=g&&spotFor(g);if(!spot)return null
+   cam.updateMatrixWorld();const [,x,y,z]=spot,h=Math.max(.08,heightOf[g.k]*currentScale(spot))
+   const base=new T.Vector3(x,z+.025,-y).project(cam),tip=new T.Vector3(x,z+h*.7,-y).project(cam)
+   if(!Number.isFinite(base.x)||!Number.isFinite(base.y))return null
+   // For a visitor who is explicitly controlling a different viewpoint, keep the light at the direction of the plant.
+   const outside=base.z>1||base.z< -1
+   const px=(outside?Math.sign(base.x||1):base.x),py=outside?0:base.y
+   return {x:T.MathUtils.clamp((1+px)*innerWidth/2,28,innerWidth-28),y:T.MathUtils.clamp((1-py)*innerHeight/2,100,innerHeight-45),topY:outside?undefined:T.MathUtils.clamp((1-tip.y)*innerHeight/2,100,innerHeight-45)}
  }
- let arrival=null
+ function beginArrival(t){
+   if(activeArrival||!guests?.length||!arrivalQueue.length||motion||document.hidden)return
+   let id,g;while(arrivalQueue.length&&!g){id=arrivalQueue.shift();g=guests.find(r=>r.id===id)}
+   if(!g)return;const spot=spotFor(g);if(!spot){landAtById.delete(id);return}
+   const canGuide=filter!==2&&!lastFocus&&!drag&&!dxJoy&&!dyJoy&&!Object.values(keys).some(Boolean)&&((overview&&!paused&&t>=haltUntil)||projection||(fly&&roaming))
+   if(canGuide){
+     const from=snapshot(),[,x,y]=spot
+     if(overview){overviewPose(g)}
+     else if(projection){walk=null;stepOffset=0;focusRecord(g);nextSlide=t+14000}
+     else {const side=x<0?1:-1,d=trees.includes(g.k)?2.7:1.3;leg=null;rest=0;eye.set(x+side*d*.64,.85,-y+d*.77);yaw=Math.atan2(side*.64,.77);pitch=Math.atan2(Math.min(.72,heightOf[g.k]*.12)-eye.y,d);dirty=true}
+     flyFrom(from)
+   }
+   const startAt=Date.now(),elapsed=reduced.matches?GO_MS:0
+   activeArrival={id,startAt,elapsed,lastT:t,landed:reduced.matches};lastLifeUpdate=-Infinity
+   landAtById.set(id,reduced.matches?startAt:Infinity)
+   overlay.add({id,startAt,origin:()=>qrOrigin?{x:qrOrigin.x*innerWidth,y:qrOrigin.y*innerHeight}:{x:innerWidth*.14,y:innerHeight*.77},target:()=>arrivalTarget(id),name:g.name,plantName:labels[g.k],message:g.note})
+   dirty=true
+ }
+ function advanceArrival(t,now){
+   if(!activeArrival)return
+   const a=activeArrival,dt=t-a.lastT;a.lastT=t
+   // On a slow or temporarily hidden projector, don't skip straight past the whole light/landing sequence.
+   a.elapsed=advanceArrivalTime(a.elapsed,dt,!!motion,document.hidden)
+   if(!a.landed&&a.elapsed>=GO_MS){a.landed=true;landAtById.set(a.id,now);refreshLife(now);dirty=true;gl.shadowMap.needsUpdate=true}
+   if(a.elapsed>=ARRIVAL_HOLD_MS){overlay.cancel(a.id);activeArrival=null;if(projection)nextSlide=t+linger}
+ }
  function drawDots(){
  const placed=[],nodes=[]
  const existing=new Map(Array.from(dots.children,b=>[b.dataset.id,b]))
  const ordered=guests.slice().reverse().sort((a,b)=>Number(b.id===selected)-Number(a.id===selected))
  const grouped=types.map((_,k)=>visitors.filter(v=>Math.floor(v[0]/3)===k))
  for(const g of ordered){
- const [,x,y,,,s]=grouped[g.k][g.index]
+ const spot=grouped[g.k][g.index];if(!spot||!visualFor(spot).visible)continue
+ const [,x,y]=spot,s=currentScale(spot)
  point.set(x,[1.2,1.28,1.65,1.63,2.45,1.6][g.k]*s,-y).project(cam)
  const u=(1+point.x)*innerWidth/2,v=(1-point.y)*innerHeight/2
  if(point.z>1||point.z< -1||u>innerWidth-82&&Math.abs(v-innerHeight*.5)<85||u<25||u>innerWidth-25||v<Math.max(130,innerHeight*.36)||v>innerHeight-(innerWidth<941?194:160))continue
@@ -376,9 +430,7 @@ async function init(){
    if(e.detail!==0&&performance.now()<ignoreClickUntil)return
    selectPoint(g.id)
  }
- if(arrival?.id===g.id&&!dot.getAnimations().length&&performance.now()-arrival.t<1400){
- dot.animate([{transform:'translate('+(.15*innerWidth-u)+'px,'+(.86*innerHeight-v)+'px) scale(2)'},{transform:'translate(0,0)'}],{duration:1400,delay:arrival.t-performance.now(),easing:'ease-out'})
- }
+ 
  nodes.push(dot);placed.push([u,v])
  if(nodes.length>=18)break
  }
@@ -406,7 +458,7 @@ async function init(){
  if(gl.isWebGLRenderer){
  const library=specimens(T),distant=specimens(T,true)
  function part(g,material,capacity=32){
- const m=layer(g,material,capacity);m.castShadow=m.receiveShadow=true;layers.push(m);return m
+ const m=layer(g,material,capacity);g.setAttribute('lifeOpacity',new T.InstancedBufferAttribute(new Float32Array(capacity).fill(1),1));m.castShadow=m.receiveShadow=true;layers.push(m);return m
  }
  const living=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,emissive:0x191600})
  const ivory=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,emissive:0x191a10})
@@ -445,19 +497,21 @@ async function init(){
    mesh.geometry.setAttribute('flex',new T.BufferAttribute(windAttr,1))
    if(dynamicMaterials.has(mat))continue
    dynamicMaterials.set(mat,true)
-   mat.customProgramCacheKey=()=> 'rinan-breeze-v1'
+   mat.customProgramCacheKey=()=> 'rinan-breeze-life-v2'
    mat.onBeforeCompile=shader=>{
     shader.uniforms.windTime=breeze
     shader.uniforms.windPower=force
-    shader.vertexShader='uniform float windTime; uniform float windPower; attribute float flex;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    shader.vertexShader='uniform float windTime; uniform float windPower; attribute float flex; attribute float lifeOpacity; varying float vLifeOpacity;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
-      vec2 baseXZ=instanceMatrix[3].xz;
+       vLifeOpacity=lifeOpacity;
+       vec2 baseXZ=instanceMatrix[3].xz;
       float phase=dot(baseXZ,vec2(.78,.43))-windTime*1.38;
       float sway=sin(phase)*.67+.26*sin(phase*1.86+.63*windTime)+.12*sin(windTime*3.8+dot(baseXZ,vec2(2.3,1.9)));
       vec3 gust=vec3(sway,0.,.25*cos(phase*.84)+.25*sway);
       transformed+=vec3(dot(instanceMatrix[0].xyz,gust),0.,dot(instanceMatrix[2].xyz,gust))*flex*windPower;
-    `)
-   }
+     `)
+     shader.fragmentShader='varying float vLifeOpacity;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`#include <alphatest_fragment>\nif(vLifeOpacity<.999 && fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9898,78.233)))*43758.5453)>vLifeOpacity)discard;`)
+    }
   }
  }
  scene.remove(beetle)
@@ -529,7 +583,7 @@ async function init(){
  // Use upper blade centres and taro midribs from the near-detail meshes.
  const leafTips=new Map()
  function perch(p){
-   const [id,x,y,z,a,s]=p,k=Math.floor(id/3)
+   const [id,x,y,z,a]=p,s=currentScale(p),k=Math.floor(id/3)
    const attr=nearbyParts[k]?.[0].geometry.attributes
    let pos=new T.Vector3(x,z+heightOf[k]*s*.76,-y),flex=0
    if(attr){
@@ -550,15 +604,16 @@ async function init(){
      pos.add(new T.Vector3(x,z+.0011,-y))
      flex=attr.flex.getX(i)*s*s
    }
-   return {pos,flex,p}
+   return {pos,flex,p,scale:s}
  }
  // Match the same gust and instance scale as the vertex shader, even during long rests.
  function landing(anchor,t){
-   const {pos,flex,p:[,x,y]}=anchor
-   if(!flex||!force.value)return pos
+   const {pos,flex,p}=anchor,[,x,y,z]=p,ratio=currentScale(p)/Math.max(.00001,anchor.scale)
+    const base=new T.Vector3(x,z,-y),resting=pos.clone().sub(base).multiplyScalar(ratio).add(base)
+    if(!flex||!force.value)return resting
    const phase=x*.78-y*.43-t*1.38
    const sway=Math.sin(phase)*.67+.26*Math.sin(phase*1.86+.63*t)+.12*Math.sin(t*3.8+x*2.3-y*1.9)
-   return pos.clone().add(new T.Vector3(sway,0,.25*Math.cos(phase*.84)+.25*sway).multiplyScalar(flex))
+   return resting.add(new T.Vector3(sway,0,.25*Math.cos(phase*.84)+.25*sway).multiplyScalar(flex*ratio*ratio))
  }
  // Preview footage only, no media shipped. Zero-based inclusive frame ranges.
  // Red shell centroids (424x240), repeated samples removed, nine equidistant
@@ -592,8 +647,8 @@ async function init(){
      if(filter===1&&group===native||filter===2&&group===visitors)continue
      for(const p of group){
        const [id,x,y]=p,k=Math.floor(id/3)
-       if(trees.includes(k))continue
-       const d=Math.hypot(x-eye.x,y+eye.z,.68*(heightOf[k]*p[5]*.76-eye.y))
+       if(trees.includes(k)||!visualFor(p).visible||visualFor(p).scale<.36)continue
+        const d=Math.hypot(x-eye.x,y+eye.z,.68*(heightOf[k]*currentScale(p)*.76-eye.y))
        const turn=shortest(yaw,Math.atan2(eye.x-x,eye.z+y))
        const cost=Math.abs(d-range)+.32*Math.abs(turn)+rand(0,.95)+(previousPlant===p?5:0)
        options.push({p,cost})
@@ -686,7 +741,7 @@ async function init(){
  let [x,y,h,a]=[[],[-1.27,-4,.82,.67],[1.05,-3,.67,-.82],[0,9.6,3.9,1.11],[0,10,2.65,-.98],[-.9,5,1.9,.64],[0,13,4,-.64]][n]
  eye.set(x,fly?h:1.56,-y);yaw=a;pitch=n<3?fly?-.12:-.45:n===5?.07:fly?.26:.64;dirty=true;$('place').textContent=e.target.value;e.target.selectedIndex=0;e.target.blur()
  }
- function size(){gl.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();if(overview&&!motion)placeOrbit();dirty=true}
+ function size(){gl.setSize(innerWidth,innerHeight,false);overlay.resize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();if(overview&&!motion)placeOrbit();dirty=true}
  function aerialZoom(factor){
    if(!overview||motion)return
    orbitHeight=T.MathUtils.clamp(orbitHeight*factor,13,65);pauseForInput();placeOrbit()
@@ -768,9 +823,9 @@ async function init(){
  let best=99,choice=null
  if(guests&&filter!==2){
  const indices=types.map(()=>0)
- for(const [id,x,y,,,s] of visitors){
- const k=Math.floor(id/3),row=byType[k][indices[k]++]
- if(!row)continue
+ for(const p of visitors){
+  const [id,x,y]=p,s=currentScale(p),k=Math.floor(id/3),row=byType[k][indices[k]++]
+  if(!row||!visualFor(p).visible)continue
  const h=[1.2,1.28,1.65,1.63,2.45,1.6][k]*s
  let range=Math.hypot(x-eye.x,y+eye.z,h-eye.y)
  if(range>4.8||range<.1)continue
@@ -785,7 +840,7 @@ async function init(){
  const {row,range,x,y,h,u,v}=choice
  $('who').textContent=row.name+' 種下的'+labels[row.k]
  $('words').textContent=row.note
- $('distance').textContent=range.toFixed(1)+' 公尺'
+ $('distance').textContent=range.toFixed(1)+' 公尺 · '+(lifeById.get(row.id)?.stage||'成熟')
  $('target').style.left=(50+50*u)+'%';$('target').style.top=(50-50*v)+'%'
  put(pin,x,y,h,0,Math.min(1,range*.25))
  }
@@ -836,7 +891,10 @@ async function init(){
    if(slowFrames>=5){lightAerial=true;shadowX=999;gl.setPixelRatio(Math.min(1.6,devicePixelRatio,Math.sqrt(1600000/(innerWidth*innerHeight))));dirty=true}
  }
  const elapsed=Math.max(0,(t-last)/1000);let dt=Math.min(.08,elapsed);last=t
- if(projection&&guests?.length&&!document.hidden){
+ const now=Date.now();advanceArrival(t,now)
+ beginArrival(t)
+ if(guests?.length&&t-lastLifeUpdate>=(activeArrival?240:900)&&!document.hidden){refreshLife(now);dirty=true;if(t-(draw.lifeShadow||0)>5000){gl.shadowMap.needsUpdate=true;draw.lifeShadow=t}}
+ if(projection&&guests?.length&&!activeArrival&&!document.hidden){
    if(walk)advanceWalk(t)
    else if(t>=nextSlide){
      if(lastFocus){
@@ -846,7 +904,7 @@ async function init(){
    }
  }
  document.body.classList.toggle('walking',!!walk)
- if(guests?.length&&overview&&!motion&&!paused&&!drag&&!document.hidden&&t>=haltUntil){
+ if(guests?.length&&overview&&!motion&&!activeArrival&&!paused&&!drag&&!document.hidden&&t>=haltUntil){
    orbitAngle=(orbitAngle+Math.min(.2,(t-(draw.orbitTime||t))/1000)*Math.PI/60)%(Math.PI*2)
    placeOrbit()
  }
@@ -884,7 +942,7 @@ async function init(){
   force.value=1
   lastBreeze=t
  }else if(reduced.matches&&force.value){force.value=0;dirty=true}
- if(roaming&&fly&&!overview&&!projection&&!motion&&!document.hidden&&guests?.length){
+ if(roaming&&fly&&!overview&&!projection&&!motion&&!activeArrival&&!document.hidden&&guests?.length){
    roam(rest>0?Math.min(1,elapsed):Math.min(.18,elapsed),breeze.value)
  }
  flightLens(elapsed,!!(a||b||up))
@@ -912,6 +970,7 @@ async function init(){
  }
  update();gl.render(scene,cam);dirty=false;window.forestShown()
  }
+ overlay.draw(activeArrival?activeArrival.startAt+activeArrival.elapsed:now)
  requestAnimationFrame(draw)
  }
  aerial(true);overviewPose(null);apply(types.map(()=>0),'等待植生牆同步…');$('stats').textContent='讀取公開植栽中…'
