@@ -5,10 +5,12 @@
   "description": "日南稻站 Grounded in Rinan 互動系統｜網頁（Play／Kiosk／Wall／Admin）＋ /api（Vercel Serverless）",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "npm run build:forest && vite",
     "dev:api": "node --env-file-if-exists=.env --watch server/dev.js",
-    "build": "vite build",
-    "preview": "vite preview"
+    "build": "npm run test:lifecycle && npm run build:forest && vite build",
+    "preview": "vite preview",
+    "build:forest": "esbuild forest-source.js --bundle --minify --format=iife --platform=browser --target=es2020 --outfile=public/forest/forest3.js",
+    "test:lifecycle": "node --test tests/forestLifecycle.test.js"
   },
   "dependencies": {
     "@line/liff": "^2.24.0",
@@ -23,6 +25,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",
-    "vite": "^5.4.6"
+    "vite": "^5.4.6",
+    "esbuild": "^0.21.5"
   }
 }
