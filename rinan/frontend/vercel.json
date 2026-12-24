@@ -35,6 +35,11 @@
       "source": "/bike/",
       "destination": "https://www.rinancommons.com/bike",
       "permanent": false
+    },
+    {
+      "source": "/bike/:path*",
+      "destination": "https://www.rinancommons.com/bike/:path*",
+      "permanent": false
     }
   ]
 }
