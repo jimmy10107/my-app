@@ -40,6 +40,11 @@
       "source": "/bike/:path*",
       "destination": "https://www.rinancommons.com/bike/:path*",
       "permanent": false
+    },
+    {
+      "source": "/bike/:path*/",
+      "destination": "https://www.rinancommons.com/bike/:path*",
+      "permanent": false
     }
   ]
 }
