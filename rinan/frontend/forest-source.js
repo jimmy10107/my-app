@@ -1,3 +1,4 @@
+import {body,levy,choose,sense,air,avoid,ou} from './src/three/forager.js'
 import {specimens} from './botany.mjs'
 import {gunzipSync} from 'three/addons/libs/fflate.module.js'
 import * as T from 'three'
@@ -10,6 +11,8 @@ const $=id=>document.getElementById(id)
 async function init(){
  window.phase('正在啟動 3D 畫面…')
  const scene=new T.Scene(),cam=new T.PerspectiveCamera(66,1,.02,220),gl=(()=>{try{return new T.WebGLRenderer({antialias:true,powerPreference:"high-performance"})}catch{document.querySelector('small').textContent='日南稻站 · 輕量模式';return fallback()}})()
+ const context=gl.getContext?.(),debug=context?.getExtension('WEBGL_debug_renderer_info')
+ const software=!!debug&&/SwiftShader|llvmpipe|Software Rasterizer/i.test(context.getParameter(debug.UNMASKED_RENDERER_WEBGL))
  const data=gl.isWebGLRenderer?await (await fetch('./slots.json')).json():JSON.parse(new TextDecoder().decode(gunzipSync(new Uint8Array(await (await fetch('./scene.bin')).arrayBuffer()))))
  function fallback(){
  const c=document.createElement('canvas'),ctx=c.getContext('2d'),pictures=[]
@@ -72,11 +75,11 @@ async function init(){
  const arrivalCanvas=document.createElement('canvas');arrivalCanvas.id='arrival-light';arrivalCanvas.setAttribute('aria-hidden','true');Object.assign(arrivalCanvas.style,{position:'fixed',inset:'0',width:'100%',height:'100%',zIndex:'2',pointerEvents:'none'});document.body.append(arrivalCanvas)
  const overlay=new ArrivalOverlay(arrivalCanvas);overlay.resize(innerWidth,innerHeight)
  c.addEventListener('webglcontextlost',()=>window.failForest('3D 畫面已中斷，請重新載入。'))
- gl.setPixelRatio(Math.min(Math.max(devicePixelRatio,1.25),2.6,Math.sqrt(4200000/(innerWidth*innerHeight))))
+ gl.setPixelRatio(software?Math.min(1,Math.sqrt(540000/(innerWidth*innerHeight))):Math.min(Math.max(devicePixelRatio,1.25),2.6,Math.sqrt(4200000/(innerWidth*innerHeight))))
  scene.background=new T.Color(0xc4e3ea);scene.fog=new T.FogExp2(0xe0eaca,.039)
  scene.add(new T.HemisphereLight(0xfffee9,0xb7b892,1.65))
  let sun=new T.DirectionalLight(0xffe2aa,2.15);sun.position.set(-12,19,-6);sun.castShadow=true;scene.add(sun)
- gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFSoftShadowMap;gl.shadowMap.autoUpdate=false;gl.shadowMap.needsUpdate=true
+ gl.shadowMap.enabled=!software;gl.shadowMap.type=T.PCFSoftShadowMap;gl.shadowMap.autoUpdate=false;gl.shadowMap.needsUpdate=true
  Object.assign(sun.shadow.camera,{left:-18,right:18,top:18,bottom:-18,near:.1,far:60});sun.shadow.camera.updateProjectionMatrix();sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.00025;sun.shadow.normalBias=.009
  let beetle=new T.Group(),counts=0
  const dummy=new T.Object3D(),mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
@@ -175,7 +178,7 @@ async function init(){
  cam.updateMatrixWorld()
  frustum.setFromProjectionMatrix(viewMatrix.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
 
- const budgets=lightAerial?[10,10,5,5,6,6]:[16,15,7,7,9,8]
+ const budgets=software&&fly?[3,3,1,1,2,1]:lightAerial?[10,10,5,5,6,6]:[16,15,7,7,9,8]
  // Reserve the highest-detail instances for the closest stems, irrespective of planting date.
  const nearLimit=[3.5,3.6,7.5,7.5,4.6,8]
  const ranges=types.map(()=>[])
@@ -197,7 +200,7 @@ async function init(){
  for(let p of arr){
  let [id,x,y,z,a,s]=p,life=visualFor(p);if(!life.visible)continue;s*=life.scale
  let k=Math.floor(id/3),dx=x-eye.x,dy=y+eye.z,dist=dx*dx+dy*dy
- if(eye.y<7&&dist>1650)continue
+ if(eye.y<7&&dist>(software&&fly?100:1650))continue
  if(!gl.isWebGLRenderer)continue
  const tree=trees.indexOf(k),h=heightOf[k]
  bounds.center.set(x,z+h*s*.5,-y);bounds.radius=h*s*.95+(tree<0?.6:1)
@@ -637,7 +640,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
  let selected=null,first=false; $('pov').onclick=()=>{first=!first;beetle.visible=!first;$('pov').textContent=first?'跟隨瓢蟲':'第一人稱';dirty=true};let keys={},fly=false,yaw=0,pitch=0,dirty=true,drag,travel=0,vel=0
  let eye=new T.Vector3(),forward=new T.Vector3(),right=new T.Vector3()
  // Local search flights interspersed with relocations. Times and speeds are tuned for viewing.
- let roaming=false,leg=null,rest=0,previousPlant=null,flights=0
+ let roaming=false,leg=null,rest=0,previousPlant=null
  const roamButton=$('roam'),skip=$('takeoff')
  const rand=(a,b)=>a+(b-a)*Math.random()
  function flightUI(){
@@ -650,7 +653,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
    }
  }
  function autoFlight(enabled){
-   roaming=enabled;leg=null;rest=0;travel=0;dirty=true
+   aphids.visible=false;pose(0,0,0);indicate('');roaming=enabled;leg=null;rest=0;travel=0;dirty=true
    flightUI()
  }
  roamButton.onclick=()=>{if(!roaming)releaseFocus();autoFlight(!roaming)}
@@ -661,7 +664,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
  function perch(p){
    const [id,x,y,z,a]=p,s=currentScale(p),k=Math.floor(id/3)
    const attr=nearbyParts[k]?.[0].geometry.attributes
-   let pos=new T.Vector3(x,z+heightOf[k]*s*.76,-y),flex=0
+   let next,prev,pos=new T.Vector3(x,z+heightOf[k]*s*.76,-y),flex=0
    if(attr){
      if(!leafTips.has(k)){
        const ids=[]
@@ -679,8 +682,14 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
      pos.fromBufferAttribute(attr.position,i).multiplyScalar(s).applyAxisAngle(new T.Vector3(0,1,0),a)
      pos.add(new T.Vector3(x,z+.0011,-y))
      flex=attr.flex.getX(i)*s*s
+     const node=j=>{
+       const v=new T.Vector3().fromBufferAttribute(attr.position,j).multiplyScalar(s).applyAxisAngle(new T.Vector3(0,1,0),a)
+       v.add(new T.Vector3(x,z+.0011,-y))
+       return {pos:v,flex:attr.flex.getX(j)*s*s,p,scale:s,length:v.distanceTo(pos)}
+     }
+     next=node(i+(k===1?15:3));prev=node(i-(k===1?15:3))
    }
-   return {pos,flex,p,scale:s}
+   return {pos,flex,p,scale:s,next,prev}
  }
  // Match the same gust and instance scale as the vertex shader, even during long rests.
  function landing(anchor,t){
@@ -717,29 +726,150 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
    if(x<.70)return .25+(x-.30)*1.25
    return hermite(Math.min(1,(x-.70)/.30),.75,1,.375,0)
  }
+ const bugState=body(), V=T.Vector3, limit=T.MathUtils.clamp
+ const keyFor=p=>[p[0],p[1].toFixed(3),p[2].toFixed(3)].join('/')
+ const aphids=new T.Group(),wings=[],foodMesh=new T.SphereGeometry(1,12,8)
+ const green=new T.MeshStandardMaterial({color:0xb9d246,roughness:.55})
+ const black=new T.MeshStandardMaterial({color:0x343119})
+ scene.add(aphids)
+ for(let i=0;i<3;i++){
+   const bug=new T.Group()
+   const part=(x,y,z,w,h,d,m)=>{
+     const b=new T.Mesh(foodMesh,m);b.scale.set(w,h,d);b.position.set(x,y,z);bug.add(b)
+   }
+   part(0,0,0,.00059,.00053,.00105,green)
+   part(0,0,-.00088,.00036,.00032,.0004,black)
+   for(const sign of [-1,1])for(let j=-1;j<=1;j++)part(.00049*sign,-.00027,.0004*j,.00045,.000057,.000061,black)
+   aphids.add(bug)
+ }
+ aphids.visible=false
+ const open={value:0},gait={value:0}
+ if(gl.isWebGLRenderer){
+   for(const sign of [-1,1]){
+     const wing=new T.Mesh(foodMesh,new T.MeshPhongMaterial({transparent:true,opacity:.34,color:0xecf5da,depthWrite:false}))
+     wing.scale.set(.00375,.00007,.00165);wing.visible=false;beetle.add(wing);wings.push({sign,wing})
+   }
+   for(const [index,m] of beetle.children.slice(0,2).entries()){
+     m.material.customProgramCacheKey=()=> 'ladybird-'+index
+     m.material.onBeforeCompile=s=>{
+       Object.assign(s.uniforms,{open,gait})
+       s.vertexShader='uniform float open,gait;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+         ${index===0?`float f=clamp((position.z+.00292)/.0064,0.,1.)*open;
+         transformed.x+=sign(position.x)*.003*f;transformed.y+=.0032*f;transformed.z-=.002*f;`:
+         `if(abs(position.x)>.003){float pair=abs(position.z)<.0015?-1.:1.;
+         transformed.z+=.00042*gait*pair*sign(position.x);
+         transformed.y+=.00027*max(0.,gait*pair*sign(position.x));}`}`)
+     }
+   }
+ }
+ function pose(amount,beat,step){
+   open.value=amount;gait.value=step
+   for(const {sign,wing} of wings){
+     wing.visible=amount>.04
+     const a=beat*.49
+     wing.rotation.z=sign*a;wing.scale.x=.00375*amount
+     wing.position.set(sign*(.001+.00375*amount*Math.cos(a)),.00085+.00375*amount*Math.sin(a),.00035)
+   }
+ }
+ let report=''
+ const behavior=document.createElement('span')
+ behavior.style.cssText='margin:5px auto 0;width:max-content;padding:4px 9px;color:#fff8db;background:#102e25dd;border-radius:14px;font:12px system-ui;pointer-events:none'
+ $('filter').after(behavior)
+ behavior.style.setProperty('display','none','important')
+ function indicate(label){
+   if(report!==label||behavior.hidden!==(innerHeight<=540)){report=label;document.body.dataset.behavior=label
+     behavior.hidden=innerHeight<=540;behavior.textContent=label;behavior.style.setProperty('display',label&&innerHeight>540?'block':'none','important')
+   }
+ }
+ // Track distances along two triangles' shared centre edge, in metres.
+ function onLeaf(a,s,t){
+   const node=s>=0?a.next:a.prev
+   if(!node)return landing(a,t)
+   return landing(a,t).lerp(landing(node,t),Math.min(1,Math.abs(s)/node.length))
+ }
  function depart(){
-   const options=[],range=Math.random()<.18?rand(1.6,3.2):rand(.32,.95)
+   pose(0,0,0);aphids.visible=false
+   const options=[],obstacles=[]
+   const range=levy()*(bugState.focus>0?.58:1)
    for(const group of [visitors,native]){
      if(filter===1&&group===native||filter===2&&group===visitors)continue
      for(const p of group){
-       const [id,x,y]=p,k=Math.floor(id/3)
-       if(trees.includes(k)||!visualFor(p).visible||visualFor(p).scale<.36||(visualFor(p).kind!==undefined&&(visualFor(p).season<.43||visualFor(p).season>.62)))continue
-        const d=Math.hypot(x-eye.x,y+eye.z,.68*(heightOf[k]*currentScale(p)*.76-eye.y))
+       const [id,x,y,z]=p,k=Math.floor(id/3),life=visualFor(p)
+       if(!life.visible)continue
+       const s=currentScale(p),tree=trees.includes(k)
+       obstacles.push({x,z:-y,r:(tree?.21:k===1?.105:.083)*s+.018,top:z+heightOf[k]*s,p})
+       if(tree||life.scale<.36||(life.kind!==undefined&&(life.season<.43||life.season>.62)))continue
+       const d=Math.hypot(x-eye.x,y+eye.z,.68*(heightOf[k]*s*.76-eye.y))
        const turn=shortest(yaw,Math.atan2(eye.x-x,eye.z+y))
-       const cost=Math.abs(d-range)+.32*Math.abs(turn)+rand(0,.95)+(previousPlant===p?5:0)
-       options.push({p,cost})
+       options.push({x,z:-y,p,cost:bugState.cost(keyFor(p),d,range,turn)+(previousPlant===p?5:0)})
      }
    }
    if(!options.length){autoFlight(false);return}
-   const anchor=perch(options.sort((a,b)=>a.cost-b.cost)[0].p)
-   previousPlant=anchor.p
+   options.sort((a,b)=>a.cost-b.cost)
+   const anchor=perch(choose(options).p)
    const delta=anchor.pos.clone().sub(eye),d=delta.length()
-   const side=new T.Vector3(-delta.z,0,delta.x).normalize()
+   const side=new V(-delta.z,0,delta.x).normalize()
    const [mid,drift]=launches[Math.floor(Math.random()*launches.length)]
    const bend=Math.min(1.4,d)*(Math.random()<.5?-1:1)
+   const near=obstacles.filter(o=>o.p!==anchor.p&&o.p!==previousPlant&&Math.hypot(o.x-eye.x,o.z-eye.z)<d+1)
+   previousPlant=anchor.p
    leg={anchor,start:eye.clone(),side,bend,mid,drift,arc:rand(.09,.24),phase:rand(0,6.28),
-     duration:Math.max(3.2,d/rand(.16,.29)+1),elapsed:0}
+     duration:Math.max(3.2,d/rand(.21,.32)+1),elapsed:0,prep:0,velocity:new V(),noise:0,near,delay:0}
    rest=0;flightUI()
+ }
+ function settle(l,t){
+   const key=keyFor(l.anchor.p),m=bugState.memory.get(key)
+   const stocked=(!m||Date.now()-m.time>90000)&&Math.random()<.72
+   const span=Math.min(l.anchor.prev?.length||.01,l.anchor.next?.length||.01,.034)*.88
+   l.span=span;l.s=0;l.dir=1;l.walk=0;l.turn=1.5;l.found=false;l.food=[]
+   if(stocked&&span>.007)l.food=[.006,Math.min(span,.014),-Math.min(span,.011)].filter((x,i)=>!i||span>.014)
+   const recovery=(1-bugState.energy)**2*1.6,search=.25+bugState.hunger*.55
+   l.pause=recovery>search?rand(12,24):bugState.hunger<.2?rand(4,9):.6
+   rest=l.pause+rand(5,9)+bugState.hunger*7
+   eye.copy(landing(l.anchor,t));flightUI()
+ }
+ function explore(l,dt,t){
+   const resting=l.pause>0,feeding=bugState.feed>0
+   l.pause-=dt
+   bugState.tick(dt,false,!resting&&!feeding)
+   const a=l.anchor
+   const ahead=new V(-Math.sin(yaw),0,-Math.cos(yaw))
+   const target=l.food.filter(s=>{
+     const delta=onLeaf(a,s,t).sub(onLeaf(a,l.s,t))
+     return sense(s-l.s,l.dir)&&(delta.length()<=.001||delta.normalize().dot(ahead)>.12)
+   }).sort((x,y)=>Math.abs(x-l.s)-Math.abs(y-l.s))[0]
+   if(resting||feeding)indicate(feeding?'正在取食蚜蟲':'葉上休息')
+   else{
+     const close=bugState.focus>0
+     indicate(target!==undefined?'靠近蚜蟲':close?'葉脈密集搜尋':'沿葉脈探索')
+     if(target!==undefined){
+       l.dir=Math.sign(target-l.s)||l.dir
+       if(Math.abs(l.s-target)<=.0034){
+         l.food.splice(l.food.indexOf(target),1);l.found=true;bugState.eat()
+         bugState.record(keyFor(a.p),true)
+         rest=Math.max(rest,4)
+       }
+     }else if((l.turn-=dt)<0){
+       l.turn=close?rand(.6,1.9):rand(2.5,5)
+       if(Math.random()<(close?.84:.36))l.dir*=-1
+     }
+     if(Math.abs(l.s)>=l.span&&l.s*l.dir>0)l.dir*=-1
+     const facing=onLeaf(a,l.s+.001*l.dir,t).sub(onLeaf(a,l.s,t)).normalize().dot(ahead)
+     const speed=facing<.12?0:target!==undefined?.0048:close?.0026:.005
+     l.s=limit(l.s+l.dir*speed*dt,-l.span,l.span);l.walk+=dt*speed*5200
+   }
+   eye.copy(onLeaf(a,l.s,t))
+   const tangent=onLeaf(a,l.s+.001,t).sub(onLeaf(a,l.s-.001,t)).normalize().multiplyScalar(l.dir)
+   yaw+=limit(shortest(yaw,Math.atan2(-tangent.x,-tangent.z)),-1.55*dt,1.55*dt)
+   pitch+=limit(-.63+limit(Math.asin(limit(tangent.y,-1,1)),-.46,.46)-pitch,-dt,dt)
+   pose(0,0,resting||feeding?0:Math.sin(l.walk))
+   aphids.visible=true
+   aphids.children.forEach((b,i)=>{
+     b.visible=i<l.food.length
+     if(b.visible){b.position.copy(onLeaf(a,l.food[i],t));b.position.y-=.0005;b.rotation.y=yaw}
+   })
+   rest=Math.max(0,rest-dt);flightUI()
+   if(!rest){bugState.record(keyFor(a.p),l.found);depart()}
  }
  function glide(l,u,t){
    const envelope=Math.sin(Math.PI*u)
@@ -754,33 +884,57 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
  function roam(dt,t){
    if(!leg)depart()
    if(!leg)return
-   if(rest>0){
-     eye.copy(landing(leg.anchor,t));rest=Math.max(0,rest-dt);dirty=true;flightUI()
-     if(!rest)depart()
-     return
-   }
-   if(leg.elapsed>=leg.duration){depart();return}
-   if(leg.elapsed===0){
-     const direction=glide(leg,.04,t).sub(leg.start)
-     const turn=shortest(yaw,Math.atan2(-direction.x,-direction.z))
-     if(Math.abs(turn)>.32){yaw+=Math.sign(turn)*.67*dt;dirty=true;return}
-   }
-   leg.elapsed+=dt
-   const u=flightProgress(leg.elapsed/leg.duration,leg.mid)
-   eye.copy(glide(leg,u,t))
-   const ahead=glide(leg,Math.min(1,u+.06),t).sub(glide(leg,Math.max(0,u-.02),t))
-   const angle=shortest(yaw,Math.atan2(-ahead.x,-ahead.z))
-   yaw+=T.MathUtils.clamp(angle*.98,-.68,.68)*dt
-   const targetPitch=T.MathUtils.lerp(T.MathUtils.clamp(.42*Math.atan2(ahead.y,Math.hypot(ahead.x,ahead.z))-.13,-.58,.28),-.63,smooth((u-.71)/.29))
-   pitch+=T.MathUtils.clamp((targetPitch-pitch)*2,-.51,.51)*dt
    dirty=true
-   if(u>=1){
-     flights++
-     const long=flights>=3&&(Math.random()<.28||flights>=7)
-     rest=long?rand(60,120):rand(2.8,7.5)
-     if(long)flights=0
-     flightUI()
+   const l=leg
+   if(!visualFor(l.anchor.p).visible){depart();return}
+   if(rest>0){explore(l,dt,t);return}
+   if(l.s!==undefined){depart();return}
+   if(l.elapsed===0){
+     const direction=glide(l,.04,t).sub(l.start)
+     const turn=shortest(yaw,Math.atan2(-direction.x,-direction.z))
+     indicate('準備起飛')
+     if(Math.abs(turn)>.32){yaw+=Math.sign(turn)*1.15*dt;return}
+     // Relative sequence from Pristurus footage, played at exhibition speed.
+     l.prep=Math.min(1,l.prep+dt/.78)
+     pose(smooth(l.prep/.42),Math.sin(t*29)*smooth((l.prep-.42)/.35),0)
+     if(l.prep<1)return
    }
+   bugState.tick(dt,true)
+   let steering=0
+   for(let remaining=dt;remaining>0;remaining-=1/60){
+     const h=Math.min(1/60,remaining)
+     l.elapsed=Math.min(l.duration,l.elapsed+h)
+     const u=flightProgress(l.elapsed/l.duration,l.mid)
+     const guide=glide(l,u,t),goal=landing(l.anchor,t)
+     if(l.lastGoal)eye.addScaledVector(goal.clone().sub(l.lastGoal),smooth((u-.72)/.25))
+     l.lastGoal=goal
+     const lead=glide(l,flightProgress(Math.min(1,(l.elapsed+.06)/l.duration),l.mid),t)
+     const wanted=lead.sub(guide).multiplyScalar(1/.06).addScaledVector(guide.sub(eye),3.6).clampLength(0,.52)
+     l.noise=ou(l.noise,h)
+     const weight=Math.sin(Math.PI*u),phase=eye.x*.78+eye.z*.43-t*1.38
+     const gust=force.value*weight*(.65*Math.sin(phase)+.26*Math.sin(phase*1.86+.63*t)+.14*l.noise)
+     const wind=new V(gust,.06*weight*l.noise,.25*gust+.24*weight*Math.cos(phase*.84))
+     wanted.addScaledVector(l.side,weight*(.026*l.noise+.025*bugState.heading))
+     air(l.velocity,wanted,wind,h)
+     steering+=avoid(eye,l.velocity,l.near,h,goal)
+     eye.addScaledVector(l.velocity.clampLength(0,.65),h)
+     eye.y=Math.max(.008,eye.y)
+     if(u>=1){
+       l.delay+=h
+       if(eye.distanceTo(goal)<.002){pose(0,0,0);settle(l,t);return}
+       if(l.delay>3){depart();return}
+     }
+   }
+   const u=flightProgress(l.elapsed/l.duration,l.mid)
+   const ahead=l.velocity
+   if(ahead.length()>.015){
+     const angle=shortest(yaw,Math.atan2(-ahead.x,-ahead.z))
+     yaw+=limit(angle*1.6,-1.12,1.12)*dt
+   }
+   const targetPitch=T.MathUtils.lerp(limit(.42*Math.atan2(ahead.y,Math.hypot(ahead.x,ahead.z))-.13,-.58,.28),-.63,smooth((u-.71)/.29))
+   pitch+=limit((targetPitch-pitch)*2,-.51,.51)*dt
+   pose(1-smooth((u-.94)/.06),Math.sin(t*29),0)
+   indicate(steering?'繞開植株':u>.87?'準備降落':bugState.focus?'附近搜尋':'飛行探索')
  }
  // Widen the whole scene during flight. Keep the HUD and the resting scale unchanged.
  const perchFov=74,cruiseFov=90
@@ -1021,7 +1175,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
  let slowFrames=0,lightAerial=false,last=performance.now(),shadowX=999,shadowZ=999
  function draw(t){
  // Only count continuously rendered frames, not a tab waking from sleep.
- if(!lightAerial&&guests?.length&&!paused&&!document.hidden&&t>=haltUntil){
+ if(!software&&!lightAerial&&guests?.length&&!paused&&!document.hidden&&t>=haltUntil){
    slowFrames=t-last>72?slowFrames+1:0
    if(slowFrames>=5){lightAerial=true;shadowX=999;gl.setPixelRatio(Math.min(1.6,devicePixelRatio,Math.sqrt(1600000/(innerWidth*innerHeight))));dirty=true}
  }
@@ -1078,7 +1232,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
   lastBreeze=t
  }else if(reduced.matches&&force.value){force.value=0;dirty=true}
  if(roaming&&fly&&!overview&&!projection&&!motion&&!activeArrival&&!document.hidden&&guests?.length){
-   roam(rest>0?Math.min(1,elapsed):Math.min(.18,elapsed),breeze.value)
+   roam(rest>0?Math.min(.18,elapsed):Math.min(.18,elapsed),breeze.value)
  }
  flightLens(elapsed,!!(a||b||up))
  if(windFrame&&!dirty){leafFall?.update(fallCandidates,Math.max(0,t-lastLifeUpdate),reduced.matches);gl.render(scene,cam)}
