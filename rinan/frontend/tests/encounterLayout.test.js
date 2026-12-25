@@ -1,12 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { specimens } from '../botany.mjs';
+import {ladybird} from '../src/three/ladybird.js';
+import {readFileSync} from 'node:fs';
 import { rect, overlaps, projectModelBounds, fallbackBugBounds, findEncounterPlacement } from '../src/three/encounterLayout.js';
 
 const beetle=new T.Group();
-for(const geometry of specimens(T).ladybird)beetle.add(new T.Mesh(geometry));
+const bytes=readFileSync(new URL('../public/forest/ladybird-v3.glb',import.meta.url))
+const rig=await ladybird(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength))
+beetle.add(rig.scene)
 function cameraFor(width,height,fov){
+  rig.pose(fov===76?1:0,.45,0);
   const cam=new T.PerspectiveCamera(fov,width/height,.00045,220);
   cam.position.set(.5,1,2);cam.rotation.set(-.24,1.3,0,'YXZ');
   beetle.position.copy(cam.position);beetle.quaternion.copy(cam.quaternion);beetle.rotateX(.63);
@@ -32,10 +36,11 @@ function controls(w,h){
 }
 test('real mesh projection contains every visible vertex across 8 screen sizes and 2 lenses',()=>{
   const p=new T.Vector3();
-  for(const [w,h] of screens)for(const fov of [74,90]){
+  for(const [w,h] of screens)for(const fov of [74,76]){
     const cam=cameraFor(w,h,fov),b=projectModelBounds(beetle,cam,w,h);
     assert.ok(b&&b.right>b.left&&b.bottom>b.top);
-    for(const m of beetle.children){
+    for(const m of rig.scene.children){
+      if(!m.visible)continue;
       const pos=m.geometry.attributes.position;
       for(let i=0;i<pos.count;i++){
         p.fromBufferAttribute(pos,i).applyMatrix4(m.matrixWorld).project(cam);
@@ -47,7 +52,7 @@ test('real mesh projection contains every visible vertex across 8 screen sizes a
   }
 });
 test('8 desktop/mobile sizes at rest and in flight: a safe card or compact plant action always fits',()=>{
-  for(const [w,h] of screens)for(const fov of [74,90])for(const model of [projectModelBounds(beetle,cameraFor(w,h,fov),w,h),fallbackBugBounds(w,h,fov)]){
+  for(const [w,h] of screens)for(const fov of [74,76])for(const model of [projectModelBounds(beetle,cameraFor(w,h,fov),w,h),fallbackBugBounds(w,h,fov)]){
     const blocked=controls(w,h),margin=8;
     const slot=[[400,96],[250,60],[56,44]].map(([width,cardHeight])=>findEncounterPlacement({width:w,height:h,model,blocked,cardWidth:Math.min(width,w-2*margin),cardHeight,margin})).find(Boolean);
     assert.ok(slot, 'no safe action in '+w+'×'+h+' fov '+fov);

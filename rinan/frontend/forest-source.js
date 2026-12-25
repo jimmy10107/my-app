@@ -1,5 +1,6 @@
+import {ladybird} from './src/three/ladybird.js'
 import {plan,sample,surfaceIndex} from './src/three/clearance.js'
-import {body,levy,choose,sense,air,ou} from './src/three/forager.js'
+import {body,levy,choose,air,ou} from './src/three/forager.js'
 import {specimens} from './botany.mjs'
 import {gunzipSync} from 'three/addons/libs/fflate.module.js'
 import * as T from 'three'
@@ -654,7 +655,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
    }
  }
  function autoFlight(enabled){
-   aphids.visible=false;pose(0,0,0);indicate('');retry=0;bodyYaw=yaw;bodyPitch=0;roaming=enabled;leg=null;rest=0;travel=0;dirty=true
+   pose(0,0,0);indicate('');retry=0;bodyYaw=yaw;bodyPitch=0;roaming=enabled;leg=null;rest=0;travel=0;dirty=true
    flightUI()
  }
  roamButton.onclick=()=>{if(!roaming)releaseFocus();autoFlight(!roaming)}
@@ -732,48 +733,29 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
  const contactRotation=new T.Quaternion()
  const bugState=body(), V=T.Vector3, limit=T.MathUtils.clamp
  const keyFor=p=>[p[0],p[1].toFixed(3),p[2].toFixed(3)].join('/')
- const aphids=new T.Group(),wings=[],foodMesh=new T.SphereGeometry(1,12,8)
- const green=new T.MeshStandardMaterial({color:0xb9d246,roughness:.55})
- const black=new T.MeshStandardMaterial({color:0x343119})
- scene.add(aphids)
- for(let i=0;i<3;i++){
-   const bug=new T.Group()
-   const part=(x,y,z,w,h,d,m)=>{
-     const b=new T.Mesh(foodMesh,m);b.scale.set(w,h,d);b.position.set(x,y,z);bug.add(b)
-   }
-   part(0,0,0,.00059,.00053,.00105,green)
-   part(0,0,-.00088,.00036,.00032,.0004,black)
-   for(const sign of [-1,1])for(let j=-1;j<=1;j++)part(.00049*sign,-.00027,.0004*j,.00045,.000057,.000061,black)
-   aphids.add(bug)
- }
- aphids.visible=false
- const open={value:0},gait={value:0}
- if(gl.isWebGLRenderer){
-   for(const sign of [-1,1]){
-     const wing=new T.Mesh(foodMesh,new T.MeshPhongMaterial({transparent:true,opacity:.34,color:0xecf5da,depthWrite:false}))
-     wing.scale.set(.00375,.00007,.00165);wing.visible=false;beetle.add(wing);wings.push({sign,wing})
-   }
-   for(const [index,m] of beetle.children.slice(0,2).entries()){
-     m.material.customProgramCacheKey=()=> 'ladybird-'+index
-     m.material.onBeforeCompile=s=>{
-       Object.assign(s.uniforms,{open,gait})
-       s.vertexShader='uniform float open,gait;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
-         ${index===0?`float f=clamp((position.z+.00292)/.0064,0.,1.)*open;
-         transformed.x+=sign(position.x)*.003*f;transformed.y+=.0032*f;transformed.z-=.002*f;`:
-         `if(abs(position.x)>.003){float pair=abs(position.z)<.0015?-1.:1.;
-         transformed.z+=.00042*gait*pair*sign(position.x);
-         transformed.y+=.00027*max(0.,gait*pair*sign(position.x));}`}`)
+ let model=null,loading=false,currentPose=[0,0,0]
+ async function loadLadybird(){
+   if(!gl.isWebGLRenderer||model||loading)return
+   loading=true
+   try{
+     const response=await fetch('./ladybird-v3.glb')
+     if(!response.ok)throw new Error('Model unavailable')
+     const rig=await ladybird(await response.arrayBuffer())
+     rig.pose(...currentPose)
+     for(const mesh of [...beetle.children]){
+       beetle.remove(mesh);mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose()
      }
-   }
+     beetle.add(rig.scene);model=rig
+     document.body.dataset.ladybird=String(rig.triangles)
+     dirty=true
+   }catch(err){
+     document.body.dataset.ladybird='light'
+     console.warn('瓢蟲模型載入失敗，保留輕量模型',err)
+   }finally{loading=false}
  }
  function pose(amount,beat,step){
-   open.value=amount;gait.value=step
-   for(const {sign,wing} of wings){
-     wing.visible=amount>.04
-     const a=beat*.49
-     wing.rotation.z=sign*a;wing.scale.x=.00375*amount
-     wing.position.set(sign*(.001+.00375*amount*Math.cos(a)),.00085+.00375*amount*Math.sin(a),.00035)
-   }
+   currentPose=[amount,beat,step]
+   model?.pose(amount,beat,step)
  }
  let report=''
  const behavior=document.createElement('span')
@@ -792,9 +774,9 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
    return landing(a,t).lerp(landing(node,t),Math.min(1,Math.abs(s)/node.length))
  }
  function depart(){
-   pose(0,0,0);aphids.visible=false
+   pose(0,0,0)
    const options=[],obstacles=[]
-   const range=levy()*(bugState.focus>0?.58:1)
+   const range=levy()
    for(const group of [visitors,native]){
      if(filter===1&&group===native||filter===2&&group===visitors)continue
      for(const p of group){
@@ -891,45 +873,29 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
    return true
  }
  function settle(l,t){
-   const key=keyFor(l.anchor.p),m=bugState.memory.get(key)
-   const stocked=(!m||Date.now()-m.time>90000)&&Math.random()<.72
    const span=Math.min(l.anchor.prev?.length||.01,l.anchor.next?.length||.01,.026)*.84
    bodyYaw=yaw;bodyPitch=0
-   l.span=span;l.s=0;l.dir=1;l.walk=0;l.turn=1.5;l.found=false;l.food=[]
-   if(stocked&&span>.007)l.food=[.006,Math.min(span,.014),-Math.min(span,.011)].filter((x,i)=>!i||span>.014)
-   const recovery=(1-bugState.energy)**2*1.6,search=.25+bugState.hunger*.55
-   l.pause=recovery>search?rand(12,24):bugState.hunger<.2?rand(4,9):.6
-   rest=l.pause+rand(5,9)+bugState.hunger*7
+   l.span=span;l.s=0;l.dir=1;l.walk=0;l.turn=1.5
+   l.pause=bugState.energy<.38?rand(12,20):rand(1.5,3.2)
+   rest=l.pause+rand(6,11)
    eye.copy(landing(l.anchor,t));flightUI()
  }
  function explore(l,dt,t){
-   const resting=l.pause>0,feeding=bugState.feed>0
+   const resting=l.pause>0
    l.pause-=dt
-   bugState.tick(dt,false,!resting&&!feeding)
+   bugState.tick(dt,false,!resting)
    const a=l.anchor
    const ahead=new V(-Math.sin(bodyYaw),0,-Math.cos(bodyYaw))
-   const target=l.food.filter(s=>{
-     const delta=onLeaf(a,s,t).sub(onLeaf(a,l.s,t))
-     return sense(s-l.s,l.dir)&&(delta.length()<=.001||delta.normalize().dot(ahead)>.12)
-   }).sort((x,y)=>Math.abs(x-l.s)-Math.abs(y-l.s))[0]
-   if(resting||feeding)indicate(feeding?'正在取食蚜蟲':'葉上休息')
+   if(resting)indicate('葉上休息')
    else{
-     const close=bugState.focus>0
-     indicate(target!==undefined?'靠近蚜蟲':close?'葉脈密集搜尋':'沿葉脈探索')
-     if(target!==undefined){
-       l.dir=Math.sign(target-l.s)||l.dir
-       if(Math.abs(l.s-target)<=.0034){
-         l.food.splice(l.food.indexOf(target),1);l.found=true;bugState.eat()
-         bugState.record(keyFor(a.p),true)
-         rest=Math.max(rest,4)
-       }
-     }else if((l.turn-=dt)<0){
-       l.turn=close?rand(.6,1.9):rand(2.5,5)
-       if(Math.random()<(close?.84:.36))l.dir*=-1
+     indicate('沿葉脈探索')
+     if((l.turn-=dt)<0){
+       l.turn=rand(3,6)
+       if(Math.random()<.32)l.dir*=-1
      }
      if(Math.abs(l.s)>=l.span&&l.s*l.dir>0)l.dir*=-1
      const facing=onLeaf(a,l.s+.001*l.dir,t).sub(onLeaf(a,l.s,t)).normalize().dot(ahead)
-     const speed=facing<.12?0:target!==undefined?.0048:close?.0026:.005
+     const speed=facing<.12?0:.004
      l.s=limit(l.s+l.dir*speed*dt,-l.span,l.span);l.walk+=dt*speed*5200
    }
    eye.copy(onLeaf(a,l.s,t))
@@ -937,14 +903,9 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
    bodyYaw+=limit(shortest(bodyYaw,Math.atan2(-tangent.x,-tangent.z)),-2.3*dt,2.3*dt)
    bodyPitch+=limit(Math.asin(limit(tangent.y,-1,1))-bodyPitch,-2*dt,2*dt)
    // Hold the viewing direction while the beetle walks and reverses.
-   pose(0,0,resting||feeding?0:Math.sin(l.walk))
-   aphids.visible=true
-   aphids.children.forEach((b,i)=>{
-     b.visible=i<l.food.length
-     if(b.visible){b.position.copy(onLeaf(a,l.food[i],t));b.position.y-=.0005;b.rotation.y=bodyYaw}
-   })
+   pose(0,0,resting?0:Math.sin(l.walk))
    rest=Math.max(0,rest-dt);flightUI()
-   if(!rest){bugState.record(keyFor(a.p),l.found);depart()}
+   if(!rest){bugState.record(keyFor(a.p));depart()}
  }
  function roam(dt,t){
    if(!leg){if((retry-=dt)>0)return;depart()}
@@ -990,11 +951,11 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
    }
    const down=smooth((l.elapsed-route.lift-route.cross)/route.sink)
    const cruising=smooth(l.elapsed/route.lift)*(1-down)
-   const tracking=pitch+(-.85+.48*cruising-pitch)*(1-Math.exp(-2*dt))
+   const tracking=pitch+(-.85+.29*cruising-pitch)*(1-Math.exp(-2*dt))
    pitch=T.MathUtils.lerp(tracking,-.85,smooth(down))
    pose(1-smooth((down-.88)/.12),Math.sin(t*19)*.45,0)
    if(l.elapsed>=l.duration){pose(0,0,0);settle(l,t);return}
-   indicate(down>0?'準備降落':l.elapsed<route.lift?'升高避開葉叢':bugState.focus?'附近搜尋':'飛行探索')
+   indicate(down>0?'準備降落':l.elapsed<route.lift?'升高避開葉叢':'飛行探索')
  }
  // Widen the whole scene during flight. Keep the HUD and the resting scale unchanged.
  const perchFov=74,cruiseFov=76
@@ -1017,7 +978,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
    cam.fov=fov;cam.updateProjectionMatrix();dirty=true
  }
  function mode(on){
- fly=on;autoFlight(on&&!reduced.matches&&!selected);$('pov').hidden=!on;beetle.visible=on&&!first;$('lift').hidden=!on;$('human').classList.toggle('on',!on);$('bug').classList.toggle('on',on)
+ fly=on;if(on)loadLadybird();autoFlight(on&&!reduced.matches&&!selected);$('pov').hidden=!on;beetle.visible=on&&!first;$('lift').hidden=!on;$('human').classList.toggle('on',!on);$('bug').classList.toggle('on',on)
  $('hint').textContent=on?'拖曳轉向 · 搖桿切換手動 · E 升 Q 降':'拖曳看四周 · 搖桿或方向鍵移動'
  cam.near=on?.00045:.025;lens=0;cam.fov=on?perchFov:64;cam.updateProjectionMatrix();dirty=true;vel=0
  }

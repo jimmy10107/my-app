@@ -54,12 +54,9 @@ export function choose(options){
  }
  return best.near
 }
-export function remember(store,key,now,food){
- store.delete(key);store.set(key,{time:now,food})
+export function remember(store,key,now){
+ store.delete(key);store.set(key,{time:now})
  if(store.size>128)store.delete(store.keys().next().value)
-}
-export function sense(delta,dir,light=true){
- return Math.abs(delta)<=.001 || (light&&Math.abs(delta)<=.007&&delta*dir>=0)
 }
 export function air(v,desired,wind,h){
  // Estimated body mass, frontal area and drag coefficient. Lift balances gravity
@@ -96,29 +93,26 @@ export function avoid(pos,velocity,obstacles,h,goal){
  return count
 }
 export function body(){
- let energy=.85,hunger=.58,focus=0,feed=0,heading=0
+ let energy=.85,heading=0
  const memory=new Map()
  try{
    const saved=JSON.parse(localStorage.getItem('rinan:forage:1')||'[]')
-   for(const [k,v] of saved.slice(-128))if(typeof k==='string'&&Number.isFinite(v.time)&&typeof v.food==='boolean'&&Date.now()-v.time<86400000)memory.set(k,v)
+   for(const [k,v] of saved.slice(-128))if(typeof k==='string'&&Number.isFinite(v.time)&&Date.now()-v.time<86400000)memory.set(k,{time:v.time})
  }catch{}
  return {
-  memory,get energy(){return energy},get hunger(){return hunger},get focus(){return focus},
-  get heading(){return heading},get feed(){return feed},
+  memory,get energy(){return energy},
+  get heading(){return heading},
   tick(h,flying,moving=true){
    heading=ou(heading,h,.62)
-   focus=Math.max(0,focus-h);feed=Math.max(0,feed-h)
    energy=clamp(energy+h*(flying?-.009:moving?-.001:.022),0,1)
-   hunger=clamp(hunger+h*(flying?.009:.005),0,1)
   },
-  record(key,food){
-   remember(memory,key,Date.now(),food)
+  record(key){
+   remember(memory,key,Date.now())
    try{localStorage.setItem('rinan:forage:1',JSON.stringify([...memory]))}catch{}
   },
-  eat(){feed=1.65;focus=70;energy=Math.min(1,energy+.19);hunger=Math.max(0,hunger-.31)},
   cost(key,d,range,turn){
    const m=memory.get(key),age=m?Math.max(0,(Date.now()-m.time)/1000):Infinity
-   const familiarity=(m?.food?-1.1*hunger:.65)*Math.exp(-age/1800)
+   const familiarity=.65*Math.exp(-age/1800)
    return Math.abs(d-range)+.3*Math.abs(turn-.35*heading)+familiarity+2*Math.exp(-age/75)+d*(1-energy)*.55+random()*.18
   }
  }

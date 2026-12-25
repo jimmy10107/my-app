@@ -1,10 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Vector3 as V} from 'three'
-import {body,levy,choose,ou,air,sense,avoid,remember} from '../src/three/forager.js'
-test('visual range and tactile contact',()=>{
- assert.ok(sense(.007,1)&&!sense(.0071,1)&&!sense(-.005,1)&&!sense(.002,1,false)&&sense(.0009,-1,false))
-})
+import {body,levy,choose,ou,air,avoid,remember} from '../src/three/forager.js'
 test('wind, drag and weight balance',()=>{
  const calm=air(new V(),new V(),new V(),1/60)
  assert.ok(calm.length()<1e-8)
@@ -26,9 +23,9 @@ test('sparse patches, finite drift, truncated steps',()=>{
  let x=0
  for(let i=0;i<1000;i++){const d=levy();assert.ok(.32<=d&&d<=3.2);x=ou(x,.01);assert.ok(Number.isFinite(x))}
 })
-test('flight, feeding, focus expiry, bounded memory',()=>{
- const b=body();b.tick(20,true);assert.ok(b.energy<.85&&b.hunger>.58)
- b.eat();assert.ok(b.energy>.85&&b.hunger<.58);assert.equal(b.focus,70);b.tick(71,false);assert.equal(b.focus,0)
- for(let i=0;i<200;i++)remember(b.memory,String(i),i,true)
+test('flight, recovery on a leaf and bounded memory',()=>{
+ const b=body();b.tick(20,true);assert.ok(b.energy<.85)
+ b.tick(10,false,false);assert.ok(b.energy>.85)
+ for(let i=0;i<200;i++)remember(b.memory,String(i),i)
  assert.equal(b.memory.size,128);assert.ok(!b.memory.has('0'))
 })
