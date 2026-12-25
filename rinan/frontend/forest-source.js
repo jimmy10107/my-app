@@ -738,7 +738,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
    if(!gl.isWebGLRenderer||model||loading)return
    loading=true
    try{
-     const response=await fetch('./ladybird-v3.glb')
+     const response=await fetch('./ladybird-v3.glb?v=arched4')
      if(!response.ok)throw new Error('Model unavailable')
      const rig=await ladybird(await response.arrayBuffer())
      rig.pose(...currentPose)
@@ -753,9 +753,9 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
      console.warn('瓢蟲模型載入失敗，保留輕量模型',err)
    }finally{loading=false}
  }
- function pose(amount,beat,step){
-   currentPose=[amount,beat,step]
-   model?.pose(amount,beat,step)
+ function pose(...args){
+   currentPose=args
+   model?.pose(...args)
  }
  let report=''
  const behavior=document.createElement('span')
@@ -896,14 +896,16 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
      if(Math.abs(l.s)>=l.span&&l.s*l.dir>0)l.dir*=-1
      const facing=onLeaf(a,l.s+.001*l.dir,t).sub(onLeaf(a,l.s,t)).normalize().dot(ahead)
      const speed=facing<.12?0:.004
-     l.s=limit(l.s+l.dir*speed*dt,-l.span,l.span);l.walk+=dt*speed*5200
+     l.s=limit(l.s+l.dir*speed*dt,-l.span,l.span);l.walk+=dt*speed*3800
+     l.stride=(l.stride||0)+((speed?1:0)-(l.stride||0))*(1-Math.exp(-12*dt))
    }
    eye.copy(onLeaf(a,l.s,t))
    const tangent=onLeaf(a,l.s+.001,t).sub(onLeaf(a,l.s-.001,t)).normalize().multiplyScalar(l.dir)
    bodyYaw+=limit(shortest(bodyYaw,Math.atan2(-tangent.x,-tangent.z)),-2.3*dt,2.3*dt)
    bodyPitch+=limit(Math.asin(limit(tangent.y,-1,1))-bodyPitch,-2*dt,2*dt)
    // Hold the viewing direction while the beetle walks and reverses.
-   pose(0,0,resting?0:Math.sin(l.walk))
+   const stride=resting?0:(l.stride||0)*smooth(rest/.28)
+   pose(0,0,stride*Math.sin(l.walk),0,0,stride*Math.cos(l.walk))
    rest=Math.max(0,rest-dt);flightUI()
    if(!rest){bugState.record(keyFor(a.p));depart()}
  }
@@ -927,8 +929,9 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
      l.start.copy(eye)
      indicate('準備起飛')
      if(Math.abs(turn)>.32)return
-     l.prep=Math.min(1,l.prep+dt/.78)
-     pose(smooth(l.prep/.42),Math.sin(t*19)*.45*smooth((l.prep-.42)/.35),0)
+     l.prep=Math.min(1,l.prep+dt/1.05)
+     l.phase=(l.phase||0)+Math.min(dt,.04)*17
+     pose(smooth(l.prep/.9),0,0,l.phase,.18)
      if(l.prep<1)return
    }
    bugState.tick(dt,true)
@@ -953,7 +956,9 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
    const cruising=smooth(l.elapsed/route.lift)*(1-down)
    const tracking=pitch+(-.85+.29*cruising-pitch)*(1-Math.exp(-2*dt))
    pitch=T.MathUtils.lerp(tracking,-.85,smooth(down))
-   pose(1-smooth((down-.88)/.12),Math.sin(t*19)*.45,0)
+   l.phase+=Math.min(dt,.04)*17
+   const remain=l.duration-l.elapsed
+   pose(smooth(remain/.78),0,0,l.phase,.18+.82*smooth(l.elapsed/.36)*smooth(remain/.92))
    if(l.elapsed>=l.duration){pose(0,0,0);settle(l,t);return}
    indicate(down>0?'準備降落':l.elapsed<route.lift?'升高避開葉叢':'飛行探索')
  }

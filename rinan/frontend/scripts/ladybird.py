@@ -49,6 +49,7 @@ oval((0,.55,-3.58),(.81,.38,.44),char,18,10)
 for side in [-1,1]:
  key='R' if side==1 else 'L'
  name='Thorax'
+ oval((side*1.884,.55,-.42),(.24,.36,.29),char,10,8)
  oval((side*1.44,1.08,-2.52),(.54,.43,.58),ivory,24,11)
  oval((side*.55,.92,-3.45),(.22,.15,.26),ivory,14,8)
  oval((side*.96,.53,-3.42),(.30,.36,.43),'151725',17,10)
@@ -70,7 +71,7 @@ for side in [-1,1]:
  for k in range(3):
   name='Leg'+key+str(k)
   z=[-1.89,-.28,1.48][k];f=k-1
-  a=V((side*1.38,-.37,z));b=V((side*[2.68,3.34,2.78][k],.1,z+f*.44))
+  a=V((side*1.38,-.37,z));b=V((side*[2.68,3.34,2.78][k],-.22,z+f*.44))
   d=V((side*[2.97,3.52,3.13][k],-1.45,z+f*1.23))
   oval(a,(.25,.27,.24),char)
   pipe([a,a.lerp(b,.32),a.lerp(b,.74),b],[.14,.24,.2,.108],black,12)
@@ -87,22 +88,29 @@ for side in [-1,1]:
    pipe([d,d+V((side*.12,-.03,e*.076)),d+V((side*.12,-.16,e*.095))],[.035,.025,.004],rust,7)
  name='Cover'+key
  def shell(a,b,r=1):
-  return (side*(.014+r*2.92*sin(a)*cos(b)),.12+r*2.54*cos(a)*cos(b),.49+r*3.05*sin(b))
- grid(72,80,lambda u,v:shell(u*pi*.5,-1.055+v*2.62),'ed3014')
- grid(26,1,lambda u,v:shell(u*pi*.5,-1.055,.985+.015*v),'8c190d')
- grid(55,1,lambda u,v:shell(pi*.5,-1.055+u*2.62,.976+.024*v),'a1200d')
+  return (side*(.024+r*2.92*sin(a)*cos(b)),.12+r*2.54*cos(a)*cos(b),.49+r*3.05*sin(b))
+ # Rounded rim with a separately shaded concave underside.
+ grid(48,64,lambda u,v:shell(u*pi*.5,-1.055+v*2.62),'ed3014')
+ grid(33,35,lambda u,v:shell(u*pi*.5,-1.055+v*2.62,.939),'9f3514')
+ for b in [-1.055,1.565]:
+  grid(48,1,lambda u,v:shell(u*pi*.5,b,.939+.061*v),'9b250b')
+ for a in [0,pi*.5]:
+  grid(64,1,lambda u,v:shell(a,-1.055+u*2.62,.939+.061*v),'b82a0e')
  pipe([shell(0,-1.05+i*.046,1.002) for i in range(57)],[.018]*57,black,6)
  # Paired shoulders, lateral and posterior markings plus a shared scutellar spot.
  for a,b,rx,ry in [(1.02,-.52,.236,.182),(.47,.015,.218,.205),(.88,.66,.268,.214),(0,-.698,.247,.182)]:
   grid(34,5,lambda u,v:shell(a+rx*v*(sin(pi*u) if a==0 else cos(2*pi*u)),b+ry*v*(cos(pi*u) if a==0 else sin(2*pi*u)),1.003),ink,a!=0)
  name='Wing'+key
  def foil(u,v):
-  w=1.46*sin(pi*u)**.68
-  return (side*(1.15+5.94*u),.62+.26*sin(pi*u)+.12*v*v*sin(pi*u), -1.28+2.68*u+w*v)
- grid(12,28,lambda u,v:foil(v,2*u-1),'f4dfbb')
+  bell=max(0,sin(pi*u))**.76
+  w=1.44*bell*(.82+.4*u)
+  # Arched leading spar, recessed trailing edge and twisted distal third.
+  height=.83+bell*(.57-.405*v*v-.19*v+.063*sin(v*8+u*3))+.26*u-.48*u**4
+  return (side*(2.1+5.12*u),height, -.42+2.61*u+w*v+.36*sin(pi*u))
+ grid(22,48,lambda u,v:foil(v,2*u-1),'ffe5af')
  name='Veins'+key
- for start,end,edge in [(0,.97,-.91),(.01,.99,.18),(.1,.76,.94),(.3,.9,-.62),(.52,.94,.82)]:
-  pipe([foil(start+(end-start)*i/11,edge*(.21+.79*i/11)) for i in range(12)],[.028-.018*i/11 for i in range(12)],'936037',5)
+ for start,end,a,b in [(0,.99,-.96,-.95),(.005,.96,-.35,-.37),(.01,.96,.7,.99),(.01,.66,.05,.35),(.36,.85,-.36,.18),(.58,.83,.03,.78),(.14,.28,-.95,-.35),(.39,.47,-.95,-.37),(.24,.32,.16,.82)]:
+  pipe([foil(start+(end-start)*i/16,a+(b-a)*i/16) for i in range(17)],[.027-.016*i/16 for i in range(17)],'84451c',6)
 def material(key):
  mat=bpy.data.materials.new(key);mat.use_nodes=True
  nodes=mat.node_tree.nodes;bs=nodes.get('Principled BSDF')
@@ -111,7 +119,7 @@ def material(key):
  bs.inputs['Roughness'].default_value=.24 if key=='Lacquer' else .39
  if key=='Lacquer':bs.inputs['Coat Weight'].default_value=.46
  if key in ['Membrane','Venation']:
-  bs.inputs['Alpha'].default_value=.52 if key=='Membrane' else .83
+  bs.inputs['Alpha'].default_value=.57 if key=='Membrane' else .83
   mat.surface_render_method='BLENDED'
  return mat
 mats={k:material(k) for k in ['Lacquer','Chitin','Membrane','Venation']}

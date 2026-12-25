@@ -33,3 +33,18 @@ test('no prey or feeding states in the flight loop',()=>{
    assert.doesNotMatch(readFileSync(new URL(p,import.meta.url),'utf8'),/aphids?|取食|蚜蟲|hunger|\.eat\(|\.food\b/i)
  }
 })
+test('wing roots clear the covers before deployment and tips flex reversibly',()=>{
+ const wing=scene.getObjectByName('WingR')
+ pose(.53,0,0,0)
+ assert.equal(wing.visible,false)
+ const points=()=>wing.geometry.attributes.position.array.slice()
+ pose(1,0,0,0)
+ const a=points()
+ pose(1,0,0,Math.PI)
+ const b=points()
+ assert.ok(a.some((v,i)=>i%3===1&&Math.abs(v-b[i])>.001))
+ pose(1,0,0,2*Math.PI)
+ assert.deepEqual(points(),a)
+ pose(.53,0,0,0)
+ assert.equal(wing.visible,false)
+})
