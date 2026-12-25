@@ -1,4 +1,5 @@
-import {body,levy,choose,sense,air,avoid,ou} from './src/three/forager.js'
+import {plan,sample,surfaceIndex} from './src/three/clearance.js'
+import {body,levy,choose,sense,air,ou} from './src/three/forager.js'
 import {specimens} from './botany.mjs'
 import {gunzipSync} from 'three/addons/libs/fflate.module.js'
 import * as T from 'three'
@@ -207,7 +208,7 @@ async function init(){
  if(!frustum.intersectsSphere(bounds))continue
  if(arr===visitors&&life.kind!==undefined&&life.season>.60)fallCandidates.push({p,life,dist})
  const delta=dist+Math.max(0,eye.y-h)**2
- const close=delta<=cutoff[k]&&nearbyParts[k][0].count<budgets[k]
+ const close=(fly&&(leg?.anchor.p===p||leg?.source?.anchor.p===p))||(delta<=cutoff[k]&&nearbyParts[k][0].count<budgets[k])
  for(const part of close?nearbyParts[k]:farParts[k])put(part,x,y,z,a,s,life)
  if(tree>=0&&close&&delta<19)put(fineParts[tree],x,y,z,a,s,life)
  }}
@@ -653,7 +654,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
    }
  }
  function autoFlight(enabled){
-   aphids.visible=false;pose(0,0,0);indicate('');roaming=enabled;leg=null;rest=0;travel=0;dirty=true
+   aphids.visible=false;pose(0,0,0);indicate('');retry=0;bodyYaw=yaw;bodyPitch=0;roaming=enabled;leg=null;rest=0;travel=0;dirty=true
    flightUI()
  }
  roamButton.onclick=()=>{if(!roaming)releaseFocus();autoFlight(!roaming)}
@@ -661,10 +662,10 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
  reduced.addEventListener('change',()=>{if(reduced.matches)autoFlight(false)})
  // Use upper blade centres and taro midribs from the near-detail meshes.
  const leafTips=new Map()
- function perch(p){
+ function perch(p,n=0){
    const [id,x,y,z,a]=p,s=currentScale(p),k=Math.floor(id/3)
    const attr=nearbyParts[k]?.[0].geometry.attributes
-   let next,prev,pos=new T.Vector3(x,z+heightOf[k]*s*.76,-y),flex=0
+   let next,prev,index,normal,pos=new T.Vector3(x,z+heightOf[k]*s*.76,-y),flex=0
    if(attr){
      if(!leafTips.has(k)){
        const ids=[]
@@ -678,18 +679,28 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
        }
        leafTips.set(k,ids.sort((a,b)=>attr.position.getY(b)-attr.position.getY(a)).slice(0,k===1?2:5))
      }
-     const life=visualFor(p);const valid=leafTips.get(k).filter(i=>{if(life.kind===undefined)return true;const state=organState(k,life.season,attr.organMeta.getX(i),attr.organMeta.getY(i),attr.organMeta.getZ(i));return state.visible&&state.grow>.98&&state.wilt<.04});const tips=valid.length?valid:leafTips.get(k),i=tips[Math.floor(Math.random()*tips.length)]
+     const life=visualFor(p)
+     const valid=leafTips.get(k).filter(i=>{
+       if(life.kind===undefined)return true
+       const state=organState(k,life.season,attr.organMeta.getX(i),attr.organMeta.getY(i),attr.organMeta.getZ(i))
+       return state.visible&&state.grow>.9999&&state.wilt<.0001
+     })
+     if(!valid[n])return null
+     const i=index=valid[n]
      pos.fromBufferAttribute(attr.position,i).multiplyScalar(s).applyAxisAngle(new T.Vector3(0,1,0),a)
-     pos.add(new T.Vector3(x,z+.0011,-y))
+     pos.add(new T.Vector3(x,z+.00155,-y))
      flex=attr.flex.getX(i)*s*s
      const node=j=>{
        const v=new T.Vector3().fromBufferAttribute(attr.position,j).multiplyScalar(s).applyAxisAngle(new T.Vector3(0,1,0),a)
-       v.add(new T.Vector3(x,z+.0011,-y))
+       v.add(new T.Vector3(x,z+.00155,-y))
        return {pos:v,flex:attr.flex.getX(j)*s*s,p,scale:s,length:v.distanceTo(pos)}
      }
      next=node(i+(k===1?15:3));prev=node(i-(k===1?15:3))
+     const across=node(i+1).pos.sub(node(i-1).pos)
+     normal=next.pos.clone().sub(prev.pos).cross(across).normalize()
+     if(normal.y<0)normal.negate()
    }
-   return {pos,flex,p,scale:s,next,prev}
+   return {pos,flex,p,scale:s,next,prev,index,normal}
  }
  // Match the same gust and instance scale as the vertex shader, even during long rests.
  function landing(anchor,t){
@@ -698,7 +709,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
     if(!flex||!force.value)return resting
    const phase=x*.78-y*.43-t*1.38
    const sway=Math.sin(phase)*.67+.26*Math.sin(phase*1.86+.63*t)+.12*Math.sin(t*3.8+x*2.3-y*1.9)
-   return resting.add(new T.Vector3(sway,0,.25*Math.cos(phase*.84)+.25*sway).multiplyScalar(flex*ratio*ratio))
+   return resting.add(new T.Vector3(sway,0,.25*Math.cos(phase*.84)+.25*sway).multiplyScalar(flex*ratio*ratio*force.value))
  }
  // Preview footage only, no media shipped. Zero-based inclusive frame ranges.
  // Red shell centroids (424x240), repeated samples removed, nine equidistant
@@ -716,16 +727,9 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
    [.30,.150], // PIXTA 124318933 176-185
    [.19,.020]  // Adobe Stock 353668297 93-103
  ]
- function hermite(t,a,b,ma,mb){
-   return a+(b-a)*smooth(t)+t*(1-t)*((1-t)*ma-t*mb)
- }
- function flightProgress(x,mid){
-   const m=mid*.25
-   if(x<.15)return hermite(x/.15,0,m,0,.117)
-   if(x<.30)return hermite((x-.15)/.15,m,.25,.117,.1875)
-   if(x<.70)return .25+(x-.30)*1.25
-   return hermite(Math.min(1,(x-.70)/.30),.75,1,.375,0)
- }
+ const indexes=new Map()
+ let retry=0,bodyYaw=0,bodyPitch=0
+ const contactRotation=new T.Quaternion()
  const bugState=body(), V=T.Vector3, limit=T.MathUtils.clamp
  const keyFor=p=>[p[0],p[1].toFixed(3),p[2].toFixed(3)].join('/')
  const aphids=new T.Group(),wings=[],foodMesh=new T.SphereGeometry(1,12,8)
@@ -797,8 +801,8 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
        const [id,x,y,z]=p,k=Math.floor(id/3),life=visualFor(p)
        if(!life.visible)continue
        const s=currentScale(p),tree=trees.includes(k)
-       obstacles.push({x,z:-y,r:(tree?.21:k===1?.105:.083)*s+.018,top:z+heightOf[k]*s,p})
-       if(tree||life.scale<.36||(life.kind!==undefined&&(life.season<.43||life.season>.62)))continue
+       obstacles.push({x,z:-y,r:(tree?.35:k===0?.54:1.23)*s+.014,top:z+[1.22,1.29,7,6,3.22,9][k]*s,p,k,s,tree})
+       if(tree||life.scale<.36||(life.kind!==undefined&&(life.season<.43||life.season>(k===1?.55:.595))))continue
        const d=Math.hypot(x-eye.x,y+eye.z,.68*(heightOf[k]*s*.76-eye.y))
        const turn=shortest(yaw,Math.atan2(eye.x-x,eye.z+y))
        options.push({x,z:-y,p,cost:bugState.cost(keyFor(p),d,range,turn)+(previousPlant===p?5:0)})
@@ -806,21 +810,91 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
    }
    if(!options.length){autoFlight(false);return}
    options.sort((a,b)=>a.cost-b.cost)
-   const anchor=perch(choose(options).p)
-   const delta=anchor.pos.clone().sub(eye),d=delta.length()
+   const selectedOption=choose(options)
+   const candidates=[selectedOption,...options.filter(o=>o!==selectedOption).slice(0,retry<-.01?28:14)]
+   let choice
+   for(const o of candidates){
+     for(let n=0;n<5;n++){
+       const anchor=perch(o.p,n)
+       if(!anchor||!openSky(anchor,obstacles))continue
+       const route=plan(eye,anchor.pos,obstacles)
+       if(route.blocked)continue
+       const score=o.cost+.12*route.duration
+       if(!choice||score<choice.score)choice={score,anchor,route}
+       break
+     }
+     if(choice&&choice.score<o.cost+.5)break
+   }
+   if(!choice){
+     // Never force a landing through a blade. Hover and retry on a new wind/plant cycle.
+     leg=null;retry=1.5;rest=0;flightUI();indicate('尋找空隙');return
+   }
+   const {anchor,route}=choice
+   const delta=anchor.pos.clone().sub(eye)
    const side=new V(-delta.z,0,delta.x).normalize()
-   const [mid,drift]=launches[Math.floor(Math.random()*launches.length)]
-   const bend=Math.min(1.4,d)*(Math.random()<.5?-1:1)
-   const near=obstacles.filter(o=>o.p!==anchor.p&&o.p!==previousPlant&&Math.hypot(o.x-eye.x,o.z-eye.z)<d+1)
+   const source=leg?.s!==undefined?{anchor:leg.anchor,s:leg.s}:null
    previousPlant=anchor.p
-   leg={anchor,start:eye.clone(),side,bend,mid,drift,arc:rand(.09,.24),phase:rand(0,6.28),
-     duration:Math.max(3.2,d/rand(.21,.32)+1),elapsed:0,prep:0,velocity:new V(),noise:0,near,delay:0}
+   leg={anchor,start:eye.clone(),side,route,source,heading:Math.atan2(-delta.x,-delta.z),
+     launch:launches[Math.floor(Math.random()*launches.length)],duration:route.duration,elapsed:0,prep:0,velocity:new V(),noise:0,delay:0,drift:new V()}
    rest=0;flightUI()
+ }
+ // A short manual step tests the body at intervals smaller than its clearance.
+ function manualStep(offset){
+   if(!gl.isWebGLRenderer){eye.add(offset);return}
+   const close=[]
+   for(const group of [visitors,native]){
+     if(filter===1&&group===native||filter===2&&group===visitors)continue
+     for(const p of group){
+       const [id,x,y,z,angle]=p,k=Math.floor(id/3),scale=currentScale(p)
+       if(!visualFor(p).visible||scale<=0||Math.hypot(eye.x-x,eye.z+y)>1.32*scale+.08)continue
+       const tree=trees.includes(k)
+       if(!tree&&!indexes.has(k))indexes.set(k,surfaceIndex(nearbyParts[k][0].geometry))
+       close.push({x,y,z,k,tree,scale,cos:Math.cos(angle),sin:Math.sin(angle)})
+     }
+   }
+   const count=Math.max(1,Math.ceil(offset.length()/.0025))
+   const step=offset.clone().divideScalar(count)
+   const exiting=new Set()
+   for(let i=0;i<count;i++){
+     const v=eye.clone().add(step)
+     for(const o of close){
+       const x=(v.x-o.x)/o.scale,z=(v.z+o.y)/o.scale,y=(v.y-o.z)/o.scale
+       if(y>heightOf[o.k]*1.22)continue
+       const blocked=o.tree?Math.hypot(x,z)<.29:
+         indexes.get(o.k)(o.cos*x-o.sin*z,y,o.sin*x+o.cos*z,.005/o.scale,-1,1,false)
+       // Let the user ascend from an existing contact, including a leaf perch.
+       if(i===0&&blocked&&step.y>0){
+         const px=(eye.x-o.x)/o.scale,pz=(eye.z+o.y)/o.scale
+         if(o.tree?Math.hypot(px,pz)<.29:indexes.get(o.k)(o.cos*px-o.sin*pz,(eye.y-o.z)/o.scale,o.sin*px+o.cos*pz,.005/o.scale,-1,1,false))exiting.add(o)
+       }
+       if(!blocked)exiting.delete(o)
+       if(blocked&&!exiting.has(o))return
+     }
+     eye.copy(v)
+   }
+ }
+ function openSky(anchor,obstacles){
+   if(!anchor.next)return true
+   for(const o of obstacles){
+     const {p,s,k}=o
+     if(o.tree||o.top<anchor.pos.y-.05||Math.hypot(anchor.pos.x-o.x,anchor.pos.z-o.z)>o.r+.08)continue
+     if(!indexes.has(k))indexes.set(k,surfaceIndex(nearbyParts[k][0].geometry))
+     const query=indexes.get(k),stride=k===1?375:33,skip=p===anchor.p?Math.floor(anchor.index/stride):-1
+     const cos=Math.cos(p[4]),sin=Math.sin(p[4])
+     for(const f of [-1,-.5,0,.5,1]){
+       const node=f<0?anchor.prev:anchor.next
+       const v=anchor.pos.clone().lerp(node.pos,Math.abs(f)*Math.min(.88,.028/node.length))
+       const x=(v.x-o.x)/s,z=(v.z-o.z)/s
+       if(query(cos*x-sin*z,(v.y-p[3])/s,sin*x+cos*z,.014/s,skip,stride))return false
+     }
+   }
+   return true
  }
  function settle(l,t){
    const key=keyFor(l.anchor.p),m=bugState.memory.get(key)
    const stocked=(!m||Date.now()-m.time>90000)&&Math.random()<.72
-   const span=Math.min(l.anchor.prev?.length||.01,l.anchor.next?.length||.01,.034)*.88
+   const span=Math.min(l.anchor.prev?.length||.01,l.anchor.next?.length||.01,.026)*.84
+   bodyYaw=yaw;bodyPitch=0
    l.span=span;l.s=0;l.dir=1;l.walk=0;l.turn=1.5;l.found=false;l.food=[]
    if(stocked&&span>.007)l.food=[.006,Math.min(span,.014),-Math.min(span,.011)].filter((x,i)=>!i||span>.014)
    const recovery=(1-bugState.energy)**2*1.6,search=.25+bugState.hunger*.55
@@ -833,7 +907,7 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
    l.pause-=dt
    bugState.tick(dt,false,!resting&&!feeding)
    const a=l.anchor
-   const ahead=new V(-Math.sin(yaw),0,-Math.cos(yaw))
+   const ahead=new V(-Math.sin(bodyYaw),0,-Math.cos(bodyYaw))
    const target=l.food.filter(s=>{
      const delta=onLeaf(a,s,t).sub(onLeaf(a,l.s,t))
      return sense(s-l.s,l.dir)&&(delta.length()<=.001||delta.normalize().dot(ahead)>.12)
@@ -860,84 +934,70 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
    }
    eye.copy(onLeaf(a,l.s,t))
    const tangent=onLeaf(a,l.s+.001,t).sub(onLeaf(a,l.s-.001,t)).normalize().multiplyScalar(l.dir)
-   yaw+=limit(shortest(yaw,Math.atan2(-tangent.x,-tangent.z)),-1.55*dt,1.55*dt)
-   pitch+=limit(-.63+limit(Math.asin(limit(tangent.y,-1,1)),-.46,.46)-pitch,-dt,dt)
+   bodyYaw+=limit(shortest(bodyYaw,Math.atan2(-tangent.x,-tangent.z)),-2.3*dt,2.3*dt)
+   bodyPitch+=limit(Math.asin(limit(tangent.y,-1,1))-bodyPitch,-2*dt,2*dt)
+   // Hold the viewing direction while the beetle walks and reverses.
    pose(0,0,resting||feeding?0:Math.sin(l.walk))
    aphids.visible=true
    aphids.children.forEach((b,i)=>{
      b.visible=i<l.food.length
-     if(b.visible){b.position.copy(onLeaf(a,l.food[i],t));b.position.y-=.0005;b.rotation.y=yaw}
+     if(b.visible){b.position.copy(onLeaf(a,l.food[i],t));b.position.y-=.0005;b.rotation.y=bodyYaw}
    })
    rest=Math.max(0,rest-dt);flightUI()
    if(!rest){bugState.record(keyFor(a.p),l.found);depart()}
  }
- function glide(l,u,t){
-   const envelope=Math.sin(Math.PI*u)
-   const pos=l.start.clone().lerp(landing(l.anchor,t),u)
-   pos.y+=envelope*(l.arc+.024*Math.sin(11*u+l.phase))
-   // Map observed image-plane curvature to a lateral cue over the first quarter.
-   // Smoothly blend into independent cruising wander without a heading snap.
-   const launch=l.drift*.25*Math.sin(Math.PI*Math.min(1,4*u))**2
-   const wander=.105*envelope*smooth((u-.12)/.35)*(1+.38*Math.sin(9*u+l.phase))
-   return pos.addScaledVector(l.side,l.bend*(launch+wander))
- }
  function roam(dt,t){
-   if(!leg)depart()
+   if(!leg){if((retry-=dt)>0)return;depart()}
    if(!leg)return
    dirty=true
    const l=leg
    if(!visualFor(l.anchor.p).visible){depart();return}
    if(rest>0){explore(l,dt,t);return}
    if(l.s!==undefined){depart();return}
+   const {route}=l
+   // Use a fixed heading for each crossing. Never steer the camera from instantaneous velocity.
+   const turn=shortest(yaw,l.heading)
+   yaw+=limit(turn*(1-Math.exp(-1.8*dt)),-.58*dt,.58*dt)
    if(l.elapsed===0){
-     const direction=glide(l,.04,t).sub(l.start)
-     const turn=shortest(yaw,Math.atan2(-direction.x,-direction.z))
+     if(l.source){
+       eye.copy(onLeaf(l.source.anchor,l.source.s,t))
+       bodyPitch*=Math.exp(-5*dt)
+     }
+     l.start.copy(eye)
      indicate('準備起飛')
-     if(Math.abs(turn)>.32){yaw+=Math.sign(turn)*1.15*dt;return}
-     // Relative sequence from Pristurus footage, played at exhibition speed.
+     if(Math.abs(turn)>.32)return
      l.prep=Math.min(1,l.prep+dt/.78)
-     pose(smooth(l.prep/.42),Math.sin(t*29)*smooth((l.prep-.42)/.35),0)
+     pose(smooth(l.prep/.42),Math.sin(t*19)*.45*smooth((l.prep-.42)/.35),0)
      if(l.prep<1)return
    }
    bugState.tick(dt,true)
-   let steering=0
+   const goal=landing(l.anchor,t)
    for(let remaining=dt;remaining>0;remaining-=1/60){
      const h=Math.min(1/60,remaining)
      l.elapsed=Math.min(l.duration,l.elapsed+h)
-     const u=flightProgress(l.elapsed/l.duration,l.mid)
-     const guide=glide(l,u,t),goal=landing(l.anchor,t)
-     if(l.lastGoal)eye.addScaledVector(goal.clone().sub(l.lastGoal),smooth((u-.72)/.25))
-     l.lastGoal=goal
-     const lead=glide(l,flightProgress(Math.min(1,(l.elapsed+.06)/l.duration),l.mid),t)
-     const wanted=lead.sub(guide).multiplyScalar(1/.06).addScaledVector(guide.sub(eye),3.6).clampLength(0,.52)
+     const u=limit((l.elapsed-route.lift)/route.cross,0,1)
+     const weight=Math.sin(Math.PI*u)**2
      l.noise=ou(l.noise,h)
-     const weight=Math.sin(Math.PI*u),phase=eye.x*.78+eye.z*.43-t*1.38
-     const gust=force.value*weight*(.65*Math.sin(phase)+.26*Math.sin(phase*1.86+.63*t)+.14*l.noise)
-     const wind=new V(gust,.06*weight*l.noise,.25*gust+.24*weight*Math.cos(phase*.84))
-     wanted.addScaledVector(l.side,weight*(.026*l.noise+.025*bugState.heading))
-     air(l.velocity,wanted,wind,h)
-     steering+=avoid(eye,l.velocity,l.near,h,goal)
-     eye.addScaledVector(l.velocity.clampLength(0,.65),h)
-     eye.y=Math.max(.008,eye.y)
-     if(u>=1){
-       l.delay+=h
-       if(eye.distanceTo(goal)<.002){pose(0,0,0);settle(l,t);return}
-       if(l.delay>3){depart();return}
-     }
+     const phase=eye.x*.78+eye.z*.43-t*1.38
+     const wind=new V(.45*Math.sin(phase)+.08*l.noise,.025*l.noise,.17*Math.cos(phase*.84))
+     const desired=l.side.clone().multiplyScalar(.007*l.noise+.01*bugState.heading)
+     air(l.velocity,desired,wind,h)
+     l.drift.addScaledVector(l.velocity,h).multiplyScalar(Math.exp(-1.5*h)).clampLength(0,.018)
+     const v=limit(l.elapsed/route.lift,0,1)
+     const clock=l.elapsed+route.lift*(l.launch[0]-.5)*.4*Math.sin(Math.PI*v)**2
+     eye.copy(sample(l.start,goal,route,clock)).addScaledVector(l.drift,weight)
+     eye.addScaledVector(l.side,.012*l.launch[1]*Math.sin(Math.PI*v)**2)
    }
-   const u=flightProgress(l.elapsed/l.duration,l.mid)
-   const ahead=l.velocity
-   if(ahead.length()>.015){
-     const angle=shortest(yaw,Math.atan2(-ahead.x,-ahead.z))
-     yaw+=limit(angle*1.6,-1.12,1.12)*dt
-   }
-   const targetPitch=T.MathUtils.lerp(limit(.42*Math.atan2(ahead.y,Math.hypot(ahead.x,ahead.z))-.13,-.58,.28),-.63,smooth((u-.71)/.29))
-   pitch+=limit((targetPitch-pitch)*2,-.51,.51)*dt
-   pose(1-smooth((u-.94)/.06),Math.sin(t*29),0)
-   indicate(steering?'繞開植株':u>.87?'準備降落':bugState.focus?'附近搜尋':'飛行探索')
+   const down=smooth((l.elapsed-route.lift-route.cross)/route.sink)
+   const cruising=smooth(l.elapsed/route.lift)*(1-down)
+   const tracking=pitch+(-.85+.48*cruising-pitch)*(1-Math.exp(-2*dt))
+   pitch=T.MathUtils.lerp(tracking,-.85,smooth(down))
+   pose(1-smooth((down-.88)/.12),Math.sin(t*19)*.45,0)
+   if(l.elapsed>=l.duration){pose(0,0,0);settle(l,t);return}
+   indicate(down>0?'準備降落':l.elapsed<route.lift?'升高避開葉叢':bugState.focus?'附近搜尋':'飛行探索')
  }
  // Widen the whole scene during flight. Keep the HUD and the resting scale unchanged.
- const perchFov=74,cruiseFov=90
+ const perchFov=74,cruiseFov=76
  let lens=0
  function flightLens(dt,moving){
    if(!fly||document.hidden)return
@@ -1221,18 +1281,20 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
  if(a||b||up){if(roaming)autoFlight(false);releaseFocus();
  travel+=dt;vel=fly?(.035+.285*smooth(travel/1.55))/Math.max(1,Math.hypot(a,b,up)):1.85
  forward.set(-Math.sin(yaw),0,-Math.cos(yaw));right.set(Math.cos(yaw),0,-Math.sin(yaw))
- eye.addScaledVector(forward,a*dt*vel).addScaledVector(right,b*dt*vel);eye.y+=up*vel*dt
+ const offset=forward.clone().multiplyScalar(a*dt*vel).addScaledVector(right,b*dt*vel)
+ offset.y=up*vel*dt
+ if(fly)manualStep(offset);else eye.add(offset)
  eye.clamp(new T.Vector3(-23,.012,-34),new T.Vector3(23,12,15));dirty=true
  }else travel=0
  const animateWind=gl.isWebGLRenderer&&!document.hidden&&!reduced.matches&&guests?.length&&(!overview||!paused)
- const windFrame=animateWind&&t-lastBreeze>=(lightAerial?100:40)
+ const windFrame=animateWind&&t-lastBreeze>=(fly?0:lightAerial?100:40)
  if(animateWind&&(windFrame||dirty)){
   breeze.value=t*.001
-  force.value=1
+  force.value=fly?.018:1
   lastBreeze=t
  }else if(reduced.matches&&force.value){force.value=0;dirty=true}
  if(roaming&&fly&&!overview&&!projection&&!motion&&!activeArrival&&!document.hidden&&guests?.length){
-   roam(rest>0?Math.min(.18,elapsed):Math.min(.18,elapsed),breeze.value)
+   roam(Math.min(.085,elapsed),breeze.value)
  }
  flightLens(elapsed,!!(a||b||up))
  if(windFrame&&!dirty){leafFall?.update(fallCandidates,Math.max(0,t-lastLifeUpdate),reduced.matches);gl.render(scene,cam)}
@@ -1241,7 +1303,20 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vOrganColor*(.65+.35*max(max(diffuseColor.
  scene.fog.density=.034-.024*altitude
  cam.rotation.set(pitch,yaw,0,'YXZ');cam.position.copy(eye)
  if(fly)beetle.visible=!first&&!motion
- if(fly&&!first&&!motion){beetle.position.copy(eye);beetle.quaternion.copy(cam.quaternion);beetle.rotateX(.63)
+ if(fly&&!first&&!motion){beetle.position.copy(eye);if(roaming){
+     if(!rest){
+       bodyYaw+=limit(shortest(bodyYaw,yaw),-2*dt,2*dt)
+       bodyPitch*=Math.exp(-5*dt)
+     }
+     const surface=rest?leg?.anchor:leg?.elapsed===0?leg.source?.anchor:null
+     if(surface?.normal){
+       const up=surface.normal
+       const axis=new V(Math.sin(bodyYaw),0,Math.cos(bodyYaw)).projectOnPlane(up).normalize()
+       const right=new V().crossVectors(up,axis).normalize()
+       contactRotation.setFromRotationMatrix(new T.Matrix4().makeBasis(right,up,axis))
+       beetle.quaternion.slerp(contactRotation,1-Math.exp(-14*dt))
+     }else beetle.rotation.set(bodyPitch,bodyYaw,0,'YXZ')
+   }else{beetle.quaternion.copy(cam.quaternion);beetle.rotateX(.63)}
    // Move the chase camera 10% closer. Compensate for perspective so the
    // projected silhouette is ~85% across both portrait and landscape.
    const portrait=cam.aspect<.8
